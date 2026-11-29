@@ -7892,6 +7892,7 @@ body {
   margin: 12px 0 0;
 }
 .set-entry-sheet .set-stepper-field {
+  align-self: start;
   width: 100%;
   gap: 4px;
 }
@@ -7923,9 +7924,12 @@ body {
   grid-column: 1;
   grid-row: 2;
 }
-.set-entry-sheet .set-stepper-control button:last-child {
+.set-entry-sheet .set-stepper-control input + button {
   grid-column: 2;
   grid-row: 2;
+}
+.set-entry-sheet .set-stepper-half {
+  grid-column: 1 / -1;
 }
 .set-history {
   margin-top: 6px;

@@ -462,7 +462,18 @@ function NumericStepper({
   return (
     <div className="set-stepper-field">
       <div className="set-stepper-label">{label}</div>
-      <div className="set-stepper-control">
+      <div
+        className="set-stepper-control"
+        onMouseDown={(event) => {
+          if (
+            event.target instanceof HTMLButtonElement &&
+            sheetRef.current?.contains(document.activeElement) &&
+            document.activeElement instanceof HTMLInputElement
+          ) {
+            event.preventDefault();
+          }
+        }}
+      >
         <button
           aria-label={tr(locale, `Уменьшить: ${inputLabel}`, `Decrease: ${inputLabel}`)}
           disabled={decrementDisabled}
@@ -496,6 +507,19 @@ function NumericStepper({
         >
           +
         </button>
+        {allowDecimal && (
+          <button
+            className="set-stepper-half"
+            aria-label={tr(locale, `Прибавить 0,5: ${inputLabel}`, `Add 0.5: ${inputLabel}`)}
+            disabled={incrementDisabled}
+            onClick={() =>
+              onChange(stepNumericInput(value || '0', 1, 0.5, minimum, maximum, locale))
+            }
+            type="button"
+          >
+            +{formatNumericInput(0.5, locale)}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -519,7 +543,8 @@ function revealInput(sheetRef: RefObject<HTMLElement | null>, input: HTMLElement
     const actionsRect = sheet
       .querySelector<HTMLElement>('.set-sheet-actions')
       ?.getBoundingClientRect();
-    const inputRect = input.getBoundingClientRect();
+    const control = input.closest('.set-stepper-control') ?? input;
+    const inputRect = control.getBoundingClientRect();
     const delta = revealScrollDelta({
       fieldBottom: inputRect.bottom,
       fieldTop: inputRect.top,
@@ -555,8 +580,7 @@ export function useKeyboardViewport(
         viewportOffsetTop: viewport.offsetTop,
       });
       setStyle(nextStyle);
-      if (!nextStyle) return;
-      if (focused instanceof HTMLElement) revealInput(sheetRef, focused);
+      if (focusedInput && focused instanceof HTMLElement) revealInput(sheetRef, focused);
     };
     const syncAfterFocusChange = () => window.requestAnimationFrame(sync);
     const syncAfterOrientationChange = () => {

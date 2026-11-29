@@ -90,6 +90,8 @@ describe('SetSheet', () => {
     expect(html).toContain('enterKeyHint="done"');
     expect(html).toContain('aria-label="Уменьшить: Вес, кг"');
     expect(html).toContain('aria-label="Увеличить: Повторы"');
+    expect(html.match(/class="set-stepper-half"/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Прибавить 0,5: Вес, кг"');
     expect(html).toContain('aria-label="Что такое RIR?"');
     expect(html).toContain('RIR — сколько повторов осталось бы в запасе');
     expect(html).not.toContain('autofocus');
