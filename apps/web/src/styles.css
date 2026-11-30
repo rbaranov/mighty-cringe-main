@@ -8217,3 +8217,61 @@ body {
   background: var(--accent-deep);
   color: white;
 }
+
+.workout-plan-actions {
+  display: grid;
+  gap: 5px;
+}
+
+.workout-in-progress .workout-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.workout-in-progress .workout-list-action {
+  flex: 1 1 auto;
+  width: auto;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: 5px;
+  font-size: 14px;
+}
+
+.app-shell-live .workout-in-progress .live-head {
+  min-height: 44px;
+  align-items: center;
+  margin-bottom: 8px;
+  border-left: 0;
+  padding: 0 0 0 2px;
+}
+
+.workout-in-progress .exercise-card {
+  min-height: 44px;
+  padding-block: 3px;
+}
+
+.workout-in-progress .previous-exercise-result {
+  margin-top: 2px;
+  line-height: 1.25;
+}
+
+.workout-in-progress .exercise-list {
+  gap: 4px;
+  container: workout-list / size;
+}
+
+/* Give the cards more breathing room when the list has the height for it. */
+@container workout-list (min-height: 490px) {
+  .workout-in-progress .exercise-card {
+    padding-block: 6px;
+  }
+
+  .workout-in-progress .previous-exercise-result {
+    margin-top: 5px;
+    line-height: 1.4;
+  }
+
+  .workout-in-progress .superset-cluster + .superset-cluster {
+    margin-top: 3px;
+  }
+}

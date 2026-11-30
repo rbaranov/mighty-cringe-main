@@ -2772,7 +2772,9 @@ function WorkoutView({
   return (
     <section
       className={
-        editingHistory ? 'screen workout-live workout-history-edit' : 'screen workout-live'
+        editingHistory
+          ? 'screen workout-live workout-history-edit'
+          : 'screen workout-live workout-in-progress'
       }
     >
       <div className="section-head live-head">
@@ -2804,26 +2806,20 @@ function WorkoutView({
           {editingHistory ? tr(locale, 'Готово', 'Done') : tr(locale, 'Завершить', 'Finish')}
         </button>
       </div>
-      <details className="live-help">
-        <summary>
-          {editingHistory
-            ? tr(locale, 'Правки не возобновляют тренировку', 'Edits do not resume the workout')
-            : tr(locale, 'План можно менять', 'The plan is editable')}
-        </summary>
-        <p>
-          {editingHistory
-            ? tr(
-                locale,
-                'Можно исправлять план, подходы, дату начала и длительность.',
-                'You can correct the plan, sets, start date, and duration.',
-              )
-            : tr(
-                locale,
-                'Переставляй, заменяй и убирай упражнения. Уже записанные подходы останутся в истории.',
-                'Move, replace, or remove exercises. Logged sets will remain in your history.',
-              )}
-        </p>
-      </details>
+      {editingHistory && (
+        <details className="live-help">
+          <summary>
+            {tr(locale, 'Правки не возобновляют тренировку', 'Edits do not resume the workout')}
+          </summary>
+          <p>
+            {tr(
+              locale,
+              'Можно исправлять план, подходы, дату начала и длительность.',
+              'You can correct the plan, sets, start date, and duration.',
+            )}
+          </p>
+        </details>
+      )}
       {editingHistory && activeWorkout.endedAt && (
         <div className="workout-timing-summary">
           <div>
@@ -2904,26 +2900,32 @@ function WorkoutView({
             </span>
           </div>
         )}
-        <button
-          className="button ghost full add-exercise workout-list-action"
-          onClick={onAddExercise}
-          type="button"
-        >
-          <span aria-hidden="true" className="workout-list-action-icon">
-            ＋
-          </span>
-          <span>{tr(locale, 'Добавить упражнение', 'Add exercise')}</span>
-        </button>
-        <button
-          className="button ghost full workout-list-action workout-notes-trigger"
-          onClick={() => setNotesOpen(true)}
-          type="button"
-        >
-          <span aria-hidden="true" className="workout-list-action-icon">
-            ✎
-          </span>
-          <span>{tr(locale, 'Комментарий по тренировке', 'Workout note')}</span>
-        </button>
+        <div className="workout-plan-actions">
+          <button
+            className="button ghost full add-exercise workout-list-action"
+            onClick={onAddExercise}
+            type="button"
+          >
+            <span aria-hidden="true" className="workout-list-action-icon">
+              ＋
+            </span>
+            <span>{tr(locale, 'Добавить упражнение', 'Add exercise')}</span>
+          </button>
+          <button
+            className="button ghost full workout-list-action workout-notes-trigger"
+            onClick={() => setNotesOpen(true)}
+            type="button"
+          >
+            <span aria-hidden="true" className="workout-list-action-icon">
+              ✎
+            </span>
+            <span>
+              {editingHistory
+                ? tr(locale, 'Комментарий по тренировке', 'Workout note')
+                : tr(locale, 'Комментарий', 'Note')}
+            </span>
+          </button>
+        </div>
         {removedExerciseIds.length > 0 && (
           <div className="removed-sets">
             <p className="eyebrow">
