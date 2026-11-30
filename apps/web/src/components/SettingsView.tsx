@@ -835,8 +835,8 @@ function preferenceValueLabel(
 
 function roleLabel(role: CurrentUser['role'], locale: CurrentUser['locale']) {
   if (role === 'trainer') return tr(locale, 'Тренер', 'Coach');
-  if (role === 'admin' || role === 'superadmin') return 'Admin';
-  return 'Athlete';
+  if (role === 'admin' || role === 'superadmin') return tr(locale, 'Администратор', 'Admin');
+  return tr(locale, 'Спортсмен', 'Athlete');
 }
 
 function canKeepMine(conflict: SyncConflict) {

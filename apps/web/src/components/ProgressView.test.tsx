@@ -248,7 +248,7 @@ describe('ProgressView', () => {
   it('opens history on the current month even when the latest workout is older', () => {
     vi.setSystemTime(new Date('2026-08-15T12:00:00.000Z'));
     const html = renderToStaticMarkup(view([workout()], [], 'history'));
-    expect(html).toContain('тренировки в августе');
+    expect(html).toContain('тренировок в августе');
     expect(html).toContain('0 за 2026 год');
     expect(html).toContain('август 2026');
     expect(html).toContain('aria-label="Следующий месяц" disabled=""');
