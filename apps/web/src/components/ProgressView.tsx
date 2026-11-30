@@ -263,7 +263,6 @@ export function ProgressView({
 
   return (
     <section className="screen progress-screen progress-redesign" ref={screenRef}>
-      <p className="eyebrow">{tr(locale, 'Твоё движение', 'Your movement')}</p>
       <h1>{tr(locale, 'Прогресс', 'Progress')}</h1>
       <p className="intro">
         {tr(
@@ -311,7 +310,7 @@ export function ProgressView({
             `${currentYearWorkoutCount} in ${currentYear}`,
           )}
           id="month"
-          label={formatMonthlyWorkoutLabel(currentMonth, locale)}
+          label={formatMonthlyWorkoutLabel(currentMonth, currentMonthWorkoutCount, locale)}
           onToggle={() => setSummaryTip((current) => (current === 'month' ? null : 'month'))}
           tooltip={tr(
             locale,
@@ -384,7 +383,6 @@ export function ProgressView({
           <section className="progress-section" aria-labelledby="calendar-heading">
             <div className="section-head progress-heading">
               <div>
-                <p className="eyebrow">{tr(locale, 'Ритм', 'Rhythm')}</p>
                 <h2 id="calendar-heading">
                   {tr(locale, 'Календарь тренировок', 'Workout calendar')}
                 </h2>
@@ -479,7 +477,6 @@ export function ProgressView({
           <section className="progress-section" aria-labelledby="strength-heading">
             <div className="section-head progress-heading">
               <div>
-                <p className="eyebrow">{tr(locale, 'Сила', 'Strength')}</p>
                 <h2 id="strength-heading">
                   {tr(locale, 'Как растёт твоя сила', 'How your strength changes')}
                 </h2>
@@ -1282,7 +1279,7 @@ function formatWeeks(value: number, locale: 'ru' | 'en'): string {
   return `${value} ${value % 10 === 1 && value % 100 !== 11 ? 'неделя' : value % 10 >= 2 && value % 10 <= 4 && (value % 100 < 10 || value % 100 >= 20) ? 'недели' : 'недель'}`;
 }
 
-function formatMonthlyWorkoutLabel(monthKey: string, locale: 'ru' | 'en'): string {
+function formatMonthlyWorkoutLabel(monthKey: string, count: number, locale: 'ru' | 'en'): string {
   const [year, month] = monthKey.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, 1));
   if (locale === 'en') {
@@ -1290,7 +1287,7 @@ function formatMonthlyWorkoutLabel(monthKey: string, locale: 'ru' | 'en'): strin
       month: 'long',
       timeZone: 'UTC',
     }).format(date);
-    return `workouts in ${monthName}`;
+    return `${workoutNoun(count, locale)} in ${monthName}`;
   }
 
   const monthName = [
@@ -1307,18 +1304,20 @@ function formatMonthlyWorkoutLabel(monthKey: string, locale: 'ru' | 'en'): strin
     'ноябре',
     'декабре',
   ][month - 1];
-  return `тренировки в ${monthName}`;
+  return `${workoutNoun(count, locale)} в ${monthName}`;
 }
 
 function formatWorkoutCount(value: number, locale: 'ru' | 'en'): string {
-  if (locale === 'en') return `${value} ${value === 1 ? 'workout' : 'workouts'}`;
-  const noun =
-    value % 10 === 1 && value % 100 !== 11
-      ? 'тренировка'
-      : value % 10 >= 2 && value % 10 <= 4 && (value % 100 < 10 || value % 100 >= 20)
-        ? 'тренировки'
-        : 'тренировок';
-  return `${value} ${noun}`;
+  return `${value} ${workoutNoun(value, locale)}`;
+}
+
+function workoutNoun(value: number, locale: 'ru' | 'en'): string {
+  if (locale === 'en') return value === 1 ? 'workout' : 'workouts';
+  return value % 10 === 1 && value % 100 !== 11
+    ? 'тренировка'
+    : value % 10 >= 2 && value % 10 <= 4 && (value % 100 < 10 || value % 100 >= 20)
+      ? 'тренировки'
+      : 'тренировок';
 }
 
 function formatVolumeComparison(

@@ -2565,7 +2565,6 @@ function WorkoutView({
           workouts={favoriteWorkouts}
         />
         <div className="workout-plan-heading">
-          <p className="eyebrow">{tr(locale, 'Сегодня', 'Today')}</p>
           <h1>{tr(locale, 'План на сегодня', "Today's plan")}</h1>
           <p>{formatExerciseCount(plan.length, locale)}</p>
         </div>
@@ -2715,7 +2714,7 @@ function WorkoutView({
             <strong>{exerciseName(exercise, locale)}</strong>
             <span className="exercise-card-meta">
               <small>{muscleLabel(exercise.primaryMuscles[0], locale)}</small>
-              <Tag tag={exercise.tag} />
+              {editingHistory && <Tag tag={exercise.tag} />}
               {item.supersetGroup !== null && (
                 <span className="superset-label">
                   {workoutGroupLabel(displayGroupSizes.get(item.supersetGroup) ?? 2, locale)}{' '}
