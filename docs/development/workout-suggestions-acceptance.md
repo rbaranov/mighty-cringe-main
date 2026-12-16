@@ -14,11 +14,10 @@
 
 ## Локальная проверка
 
-Для перезапуска из ветки `agent/history-plan` выполните
+Для запуска из корня проекта выполните
 
 ```bash
-cd /Users/rb/.codex/worktrees/history-plan/mighty-cringe
-LOCAL_POSTGRES_PORT=55439 pnpm local:dev
+pnpm local:dev
 ```
 
 Откройте [приложение](http://localhost:5173). Проверить [API](http://127.0.0.1:3000/health).
