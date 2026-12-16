@@ -137,14 +137,13 @@ import {
   applyWorkoutCommandToPlan,
   addExerciseToWorkoutPlan,
   copyWorkoutPlan,
-  createWorkoutPlanFromExercises,
   groupWorkoutPlanForDisplay,
   moveWorkoutPlanExercise,
   normalizeWorkoutPlan,
   replaceExerciseInWorkoutPlan,
   toggleWorkoutGroupLink,
 } from './lib/workoutPlan';
-import { buildSuggestedExercises } from './lib/workoutSuggestions';
+import { buildSuggestedPlan, samePlan } from './lib/workoutSuggestions';
 import { saveWorkoutFavorite } from './lib/workoutFavorites';
 import { saveWorkoutNotes } from './lib/workoutNotes';
 import {
@@ -669,13 +668,13 @@ function AuthenticatedAppContent({
       const latestPreferenceLookup = new Map(
         latestPreferences.map((preference) => [preference.exerciseId, preference.value] as const),
       );
-      const latestSuggestions = buildSuggestedExercises({
+      const latestSuggestions = buildSuggestedPlan({
         catalog: catalogChoices,
         workouts: latestWorkouts,
         sets: latestSets,
         preferences: latestPreferenceLookup,
       });
-      setDraftPlan((current) => current ?? createWorkoutPlanFromExercises(latestSuggestions));
+      setDraftPlan((current) => current ?? latestSuggestions);
     });
     return () => {
       disposed = true;
@@ -880,7 +879,7 @@ function AuthenticatedAppContent({
           db.exercises.toArray(),
         ]);
         if (latestWorkouts.some((workout) => workout.endedAt === null)) return null;
-        const suggested = buildSuggestedExercises({
+        const plan = buildSuggestedPlan({
           catalog: collapseExerciseCatalogDuplicates(
             latestCatalog.filter(
               (exercise) => !exercise.deletedAt && !retiredGlobalExerciseIds.has(exercise.id),
@@ -891,27 +890,20 @@ function AuthenticatedAppContent({
           preferences: new Map(
             latestPreferences.map((preference) => [preference.exerciseId, preference.value]),
           ),
-          seed: crypto.randomUUID(),
-          previousExerciseIds: draftPlan.map((item) => item.exerciseId),
+          previous: draftPlan,
         });
-        const plan = createWorkoutPlanFromExercises(suggested);
         await db.meta.put({ key: 'draftWorkoutPlan', value: JSON.stringify(plan) });
         return plan;
       });
       assertLocalContext();
       if (!nextPlan) return;
       setDraftPlan(nextPlan);
-      if (
-        nextPlan.length === draftPlan.length &&
-        nextPlan.every((item) =>
-          draftPlan.some((previous) => previous.exerciseId === item.exerciseId),
-        )
-      ) {
+      if (samePlan(nextPlan, draftPlan)) {
         setDraftPlanNotice(
           tr(
             locale,
-            'Других сочетаний пока нет. Добавь упражнения в каталог или измени отметки «не нравится».',
-            'No other combinations yet. Add exercises to your catalog or review your dislikes.',
+            'Другого варианта пока нет. План можно изменить вручную.',
+            'No other option yet. You can edit the plan manually.',
           ),
         );
       }
@@ -959,13 +951,13 @@ function AuthenticatedAppContent({
     const latestPreferenceLookup = new Map(
       latestPreferences.map((preference) => [preference.exerciseId, preference.value] as const),
     );
-    const latestSuggestions = buildSuggestedExercises({
+    const latestSuggestions = buildSuggestedPlan({
       catalog: catalogChoices,
       workouts: latestWorkouts,
       sets: latestSets,
       preferences: latestPreferenceLookup,
     });
-    await createWorkoutWithPlan(createWorkoutPlanFromExercises(latestSuggestions));
+    await createWorkoutWithPlan(latestSuggestions);
     await clearDraftPlan();
   }
 
