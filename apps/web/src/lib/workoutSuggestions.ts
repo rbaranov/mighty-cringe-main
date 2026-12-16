@@ -1,5 +1,7 @@
 import type { Exercise, ExercisePreferenceValue, WorkoutExercise } from '@mighty-cringe/contracts';
 
+import { copyWorkoutPlan, normalizeWorkoutPlan } from './workoutPlan';
+
 type WorkoutHistoryItem = {
   id: string;
   endedAt: string | null;
@@ -11,167 +13,192 @@ type PerformedSet = {
   workoutId: string;
   exerciseId: string;
   deleted?: boolean;
+  performedAt: string;
 };
 
-const rotationMuscles: Exercise['primaryMuscles'][number][] = [
-  'back',
-  'middle_delt',
-  'chest',
-  'biceps',
-  'quadriceps',
-  'triceps',
-];
+type Plan = WorkoutExercise[];
 
-export function buildSuggestedExercises({
+export function samePlan(a: Plan, b: Plan) {
+  return (
+    a.length === b.length &&
+    a.every(
+      (item, i) => item.exerciseId === b[i].exerciseId && item.supersetGroup === b[i].supersetGroup,
+    )
+  );
+}
+
+// Compare performed movements, allowing a substitution within the same muscle group.
+function similar(a: Plan, b: Plan, catalog: Map<string, Exercise>) {
+  const remaining = new Set(b.map((item) => item.exerciseId));
+  const unmatched = a.filter((item) => !remaining.delete(item.exerciseId));
+  let score = a.length - unmatched.length;
+  for (const item of unmatched) {
+    const muscle = catalog.get(item.exerciseId)?.primaryMuscles[0];
+    if (!muscle) continue;
+    const match = [...remaining].find((id) => catalog.get(id)?.primaryMuscles[0] === muscle);
+    if (match) {
+      remaining.delete(match);
+      score += 0.75;
+    }
+  }
+  const size = Math.max(a.length, b.length);
+  // A shared muscle split alone does not establish a cycle of specific workouts.
+  return score >= 0.7 * size && (size === 1 || a.length - unmatched.length >= size / 2);
+}
+
+// Newest first. Find the longest recent sequence seen before and take its successor.
+function continuation(history: Plan[], catalog: Map<string, Exercise>) {
+  let bestLength = 0;
+  let next = 0;
+  for (let offset = 1; offset < history.length; offset++) {
+    let length = 0;
+    while (
+      offset + length < history.length &&
+      similar(history[length], history[offset + length], catalog)
+    )
+      length++;
+    if (length > bestLength) {
+      bestLength = length;
+      next = offset - 1;
+    }
+  }
+  return bestLength ? history[next] : undefined;
+}
+
+function describePlan(plan: Plan, catalog: Map<string, Exercise>) {
+  const groups = new Map<number | string, string[]>();
+  const muscles = new Set<string>();
+  for (const item of plan) {
+    const muscle = catalog.get(item.exerciseId)?.primaryMuscles[0] ?? item.exerciseId;
+    muscles.add(muscle);
+    const key = item.supersetGroup ?? item.id;
+    const group = groups.get(key) ?? [];
+    group.push(muscle);
+    groups.set(key, group);
+  }
+  return {
+    exercises: new Set(plan.map((item) => item.exerciseId)),
+    muscles,
+    links: new Set([...groups.values()].map((group) => group.sort().join(','))),
+    shape: [...groups.values()].map((group) => group.length).join(','),
+  };
+}
+
+function overlap(a: Set<string>, b: Set<string>) {
+  let common = 0;
+  for (const id of a) if (b.has(id)) common++;
+  return (2 * common) / (a.size + b.size);
+}
+
+// Keep real combinations intact. Prefer representative sessions and rotate movements
+// from the last session when there are comparable alternatives.
+function rankPlans(history: Plan[], favorites: Plan[], catalog: Map<string, Exercise>) {
+  const recent = history.map((plan) => describePlan(plan, catalog));
+  const templates = favorites.map((plan) => describePlan(plan, catalog));
+  function score(plan: Plan) {
+    const candidate = describePlan(plan, catalog);
+    const typical =
+      recent.reduce(
+        (sum, day) =>
+          sum +
+          3 * overlap(candidate.muscles, day.muscles) +
+          2 * overlap(candidate.exercises, day.exercises) +
+          overlap(candidate.links, day.links) +
+          Number(candidate.shape === day.shape),
+        0,
+      ) / recent.length;
+    const favorite = templates.some(
+      (t) => overlap(candidate.exercises, t.exercises) >= 0.7 && candidate.shape === t.shape,
+    );
+    return typical + (favorite ? 0.2 : 0) - overlap(candidate.exercises, recent[0].exercises);
+  }
+  return history
+    .map((plan) => ({ plan, score: score(plan) }))
+    .sort((a, b) => b.score - a.score)
+    .map((item) => item.plan);
+}
+
+export function buildSuggestedPlan({
   catalog,
   workouts,
-  sets = [],
-  today = new Date(),
+  sets,
   preferences = new Map(),
-  seed,
-  previousExerciseIds = [],
+  previous,
 }: {
   catalog: readonly Exercise[];
   workouts: readonly WorkoutHistoryItem[];
-  sets?: readonly PerformedSet[];
-  today?: Date;
+  sets: readonly PerformedSet[];
   preferences?: ReadonlyMap<string, ExercisePreferenceValue | null | undefined>;
-  seed?: string;
-  previousExerciseIds?: readonly string[];
-}) {
-  const recommendableCatalog = [
-    ...new Map(
-      catalog
-        .filter((exercise) => preferences.get(exercise.id) !== 'dislike')
-        .map((exercise) => [exercise.id, exercise]),
-    ).values(),
-  ];
-  const completed = workouts
-    .filter((workout) => workout.endedAt !== null)
-    .sort(
-      (left, right) =>
-        (right.endedAt ?? '').localeCompare(left.endedAt ?? '') || left.id.localeCompare(right.id),
-    );
-  const completedIds = new Set(completed.map((workout) => workout.id));
-  const performedWorkouts = new Map<string, Set<string>>();
+  previous?: Plan;
+}): Plan {
+  const allowed = new Map(
+    catalog
+      .filter((exercise) => !exercise.deletedAt && preferences.get(exercise.id) !== 'dislike')
+      .map((exercise) => [exercise.id, exercise]),
+  );
+  const performed = new Map<string, Map<string, string>>();
   for (const set of sets) {
-    if (set.deleted || !completedIds.has(set.workoutId)) continue;
-    const workoutIds = performedWorkouts.get(set.exerciseId) ?? new Set<string>();
-    workoutIds.add(set.workoutId);
-    performedWorkouts.set(set.exerciseId, workoutIds);
+    if (set.deleted || !allowed.has(set.exerciseId)) continue;
+    const movements = performed.get(set.workoutId) ?? new Map<string, string>();
+    const first = movements.get(set.exerciseId);
+    if (!first || set.performedAt < first) movements.set(set.exerciseId, set.performedAt);
+    performed.set(set.workoutId, movements);
   }
-
-  const favoriteCounts = new Map<string, number>();
-  for (const workout of workouts) {
-    if (!workout.isFavorite) continue;
-    for (const exerciseId of new Set(workout.exercises.map((exercise) => exercise.exerciseId))) {
-      favoriteCounts.set(exerciseId, (favoriteCounts.get(exerciseId) ?? 0) + 1);
+  const history: Plan[] = [];
+  const completed = workouts
+    .filter((w) => w.endedAt && performed.has(w.id))
+    .sort((a, b) => b.endedAt!.localeCompare(a.endedAt!) || a.id.localeCompare(b.id));
+  for (const workout of completed.slice(0, 12)) {
+    const remaining = new Map(performed.get(workout.id));
+    const plan = [...workout.exercises]
+      .sort((a, b) => a.position - b.position)
+      .filter((item) => remaining.delete(item.exerciseId));
+    // Sets can outlive their plan entry. Recover these as standalone movements.
+    for (const [exerciseId] of [...remaining].sort(
+      (a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]),
+    )) {
+      if (plan.length >= 100) break;
+      plan.push({ id: exerciseId, exerciseId, position: plan.length, supersetGroup: null });
     }
+    history.push(normalizeWorkoutPlan(plan));
   }
 
-  const selectionSeed =
-    seed ??
-    `${localDateKey(today)}:${completed
-      .slice(0, 8)
-      .map((workout) => workout.id)
-      .join(':')}`;
-  const scores = new Map(
-    recommendableCatalog.map((exercise) => {
-      const frequency = performedWorkouts.get(exercise.id)?.size ?? 0;
-      const favorites = favoriteCounts.get(exercise.id) ?? 0;
-      // Familiar movements have better odds, but every allowed exercise remains eligible.
-      const weight =
-        1 +
-        Math.min(12, 3 * Math.sqrt(frequency)) +
-        Math.min(8, 4 * Math.sqrt(favorites)) +
-        (preferences.get(exercise.id) === 'like' ? 6 : 0);
-      const random = (stableScore(`${selectionSeed}:${exercise.id}`) + 1) / 4_294_967_297;
-      return [exercise.id, -Math.log(random) / weight] as const;
-    }),
-  );
-  const ranked = recommendableCatalog.sort(
-    (left, right) =>
-      scores.get(left.id)! - scores.get(right.id)! || left.id.localeCompare(right.id),
-  );
-  const candidatesByMuscle = rotationMuscles.map((muscle) =>
-    ranked.filter((exercise) => exercise.primaryMuscles.includes(muscle)),
-  );
+  const favorites = workouts
+    .filter((w) => w.isFavorite && w.endedAt)
+    .sort((a, b) => b.endedAt!.localeCompare(a.endedAt!))
+    .map((w) => {
+      const seen = new Set<string>();
+      return normalizeWorkoutPlan(
+        [...w.exercises]
+          .sort((a, b) => a.position - b.position)
+          .filter((item) => {
+            if (!allowed.has(item.exerciseId) || seen.has(item.exerciseId)) return false;
+            seen.add(item.exerciseId);
+            return true;
+          }),
+      );
+    })
+    .filter((plan) => plan.length);
 
-  // Reassign overlapping movements when needed so one exercise cannot block another muscle slot.
-  const slotsByExercise = new Map<string, number>();
-  const assignMuscle = (slot: number, visited: Set<string>): boolean => {
-    for (const exercise of candidatesByMuscle[slot]!) {
-      if (visited.has(exercise.id)) continue;
-      visited.add(exercise.id);
-      const previousSlot = slotsByExercise.get(exercise.id);
-      if (previousSlot === undefined || assignMuscle(previousSlot, visited)) {
-        slotsByExercise.set(exercise.id, slot);
-        return true;
-      }
+  if (history.length || favorites.length) {
+    const next = continuation(history, allowed);
+    const ranked = history.length >= 4 ? rankPlans(history, favorites, allowed) : history;
+    const options: Plan[] = [];
+    for (const plan of [next, ...ranked, ...favorites]) {
+      if (plan && !options.some((option) => samePlan(option, plan))) options.push(plan);
     }
-    return false;
-  };
-  rotationMuscles.forEach((_, slot) => assignMuscle(slot, new Set()));
-
-  const selected = ranked
-    .filter((exercise) => slotsByExercise.has(exercise.id))
-    .sort((left, right) => slotsByExercise.get(left.id)! - slotsByExercise.get(right.id)!);
-  const selectedIds = new Set(selected.map((exercise) => exercise.id));
-  for (const exercise of ranked) {
-    if (selected.length === rotationMuscles.length) break;
-    if (selectedIds.has(exercise.id)) continue;
-    selected.push(exercise);
-    selectedIds.add(exercise.id);
+    const index = previous ? options.findIndex((plan) => samePlan(plan, previous)) : -1;
+    return copyWorkoutPlan(options[(index + 1) % options.length]);
   }
 
-  const previousIds = new Set(previousExerciseIds);
-  if (
-    selected.length === previousIds.size &&
-    selected.every((exercise) => previousIds.has(exercise.id))
-  ) {
-    // A reroll changes membership when alternatives exist, keeping as much muscle coverage as possible.
-    const alternatives = ranked.filter((exercise) => !selectedIds.has(exercise.id));
-    let bestSwap:
-      { index: number; exercise: Exercise; coverage: number; score: number } | undefined;
-    for (const exercise of alternatives) {
-      selected.forEach((current, index) => {
-        const muscles = new Set(
-          selected.flatMap((item, itemIndex) =>
-            itemIndex === index ? exercise.primaryMuscles : item.primaryMuscles,
-          ),
-        );
-        const coverage = rotationMuscles.filter((muscle) => muscles.has(muscle)).length;
-        const score = scores.get(exercise.id)! - scores.get(current.id)!;
-        if (
-          !bestSwap ||
-          coverage > bestSwap.coverage ||
-          (coverage === bestSwap.coverage && score < bestSwap.score)
-        ) {
-          bestSwap = { index, exercise, coverage, score };
-        }
-      });
-    }
-    if (bestSwap) selected[bestSwap.index] = bestSwap.exercise;
-  }
-
-  return selected;
-}
-
-function localDateKey(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function stableScore(value: string) {
-  let hash = 2_166_136_261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16_777_619);
-  }
-  // Avalanche the hash so similar exercise IDs and successive seeds do not share a ranking.
-  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
-  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
-  return (hash ^ (hash >>> 16)) >>> 0;
+  const rank = (id: string) => Number(preferences.get(id) === 'like');
+  const choices = [...allowed.keys()].sort((a, b) => rank(b) - rank(a) || a.localeCompare(b));
+  const start = previous?.length ? choices.indexOf(previous[0].exerciseId) + 1 : 0;
+  const ids = choices.length > 4 ? [...choices.slice(start), ...choices.slice(0, start)] : choices;
+  return ids.slice(0, 4).map((exerciseId, position) => ({
+    id: crypto.randomUUID(),
+    exerciseId,
+    position,
+    supersetGroup: null,
+  }));
 }

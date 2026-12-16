@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Exercise, WorkoutExercise } from '@mighty-cringe/contracts';
 
 import { fallbackCatalog } from './fallbackCatalog';
-import { buildSuggestedExercises } from './workoutSuggestions';
+import { buildSuggestedPlan, samePlan } from './workoutSuggestions';
 
 const muscles: Exercise['primaryMuscles'][number][] = [
   'back',
@@ -13,7 +13,6 @@ const muscles: Exercise['primaryMuscles'][number][] = [
   'quadriceps',
   'triceps',
 ];
-const today = new Date(2026, 9, 8, 10);
 
 function exercise(id: string, primaryMuscles: Exercise['primaryMuscles']): Exercise {
   return { ...fallbackCatalog[0]!, id, nameRu: id, nameEn: id, primaryMuscles };
@@ -33,233 +32,140 @@ function plan(ids: string[]): WorkoutExercise[] {
   }));
 }
 
-function completedWorkouts(count: number) {
-  return Array.from({ length: count }, (_, index) => ({
-    id: `workout-${index}`,
-    endedAt: `2026-10-${String(index + 1).padStart(2, '0')}T10:00:00.000Z`,
-    exercises: plan(['back-alternative']),
+const a = 'back-familiar',
+  b = 'chest-familiar',
+  c = 'biceps-familiar';
+function history(...days: string[][]) {
+  const workouts = days.map((ids, i) => ({
+    id: String(i),
+    endedAt: new Date(i * 86400000).toISOString(),
+    exercises: plan(ids),
   }));
+  const sets = workouts.flatMap((w) =>
+    w.exercises.map((item) => ({
+      workoutId: w.id,
+      exerciseId: item.exerciseId,
+      performedAt: w.endedAt,
+    })),
+  );
+  return { catalog, workouts, sets };
 }
-
-type SuggestionInput = Parameters<typeof buildSuggestedExercises>[0];
-
-function ids(input: SuggestionInput) {
-  return buildSuggestedExercises(input).map((item) => item.id);
+function ids(input: Parameters<typeof buildSuggestedPlan>[0]) {
+  return buildSuggestedPlan(input).map((item) => item.exerciseId);
 }
-
-function selectionCount(input: Partial<SuggestionInput>, exerciseId = 'back-familiar') {
-  return Array.from({ length: 200 }, (_, index) =>
-    ids({ catalog, workouts: [], today, ...input, seed: `sample-${index}` }),
-  ).filter((result) => result.includes(exerciseId)).length;
-}
-
-describe('workout suggestions', () => {
-  it('keeps the default suggestion stable for the same history and local day', () => {
-    const input = { catalog: fallbackCatalog, workouts: completedWorkouts(2), today };
-    expect(ids(input)).toEqual(ids({ ...input, today: new Date(2026, 9, 8, 23) }));
+describe('history plans', () => {
+  it('continues A B A in chronological order', () => {
+    expect(ids(history([a], [b], [a]))).toEqual([b]);
   });
-
-  it('uses an explicit seed reproducibly and different seeds offer varied plans', () => {
-    const input = { catalog, workouts: [], today, seed: 'specific-reroll' };
-    expect(ids(input)).toEqual(ids({ ...input, today: new Date(2026, 9, 9) }));
-    const plans = new Set(
-      Array.from({ length: 12 }, (_, index) =>
-        [...ids({ ...input, seed: `reroll-${index}` })].sort().join(','),
-      ),
+  it('continues a three day split across a replacement', () => {
+    expect(ids(history([a], [b], [c], ['back-alternative']))).toEqual([b]);
+  });
+  it('uses the longest context when a day repeats', () => {
+    expect(ids(history([a], [b], [c], [b], [a], [b]))).toEqual([c]);
+  });
+  it('falls back to the latest day when no pattern matches', () => {
+    expect(ids(history([a], [b], [c]))).toEqual([c]);
+  });
+  it('keeps large plans, singles and groups with fresh identities', () => {
+    const input = history(catalog.slice(0, 9).map((e) => e.id));
+    const items = input.workouts[0].exercises;
+    items[2].supersetGroup = 1;
+    items[3].supersetGroup = null;
+    const original = structuredClone(input);
+    items.reverse();
+    const result = buildSuggestedPlan(input);
+    expect(result.map((item) => item.supersetGroup)).toEqual([1, 1, 1, null, 2, 2, 3, 3, null]);
+    expect(result.map((item) => item.exerciseId)).toEqual(
+      original.workouts[0].exercises.map((item) => item.exerciseId),
     );
-    expect(plans.size).toBeGreaterThan(6);
+    expect(result[0].id).not.toBe(items[8].id);
+    expect(items[0].position).toBe(8);
   });
-
-  it('prefers frequently performed exercises, including those removed from a saved plan', () => {
-    const workouts = completedWorkouts(9);
-    const sets = workouts.map((workout) => ({
-      workoutId: workout.id,
-      exerciseId: 'back-familiar',
-      deleted: false,
-    }));
-    const neutralCount = selectionCount({ workouts });
-    const familiarCount = selectionCount({ workouts, sets });
-
-    expect(familiarCount).toBeGreaterThan(neutralCount + 40);
-    expect(familiarCount).toBeLessThan(200);
-    expect(familiarCount).toBeGreaterThan(150);
-  });
-
-  it('counts an exercise once per completed workout regardless of the number of sets', () => {
-    const workouts = completedWorkouts(2);
-    const sets = workouts.map((workout) => ({
-      workoutId: workout.id,
-      exerciseId: 'back-familiar',
-    }));
-    for (let index = 0; index < 25; index += 1) {
-      const input = { catalog, workouts, today, seed: `deduplicated-${index}` };
-      expect(ids({ ...input, sets })).toEqual(ids({ ...input, sets: [...sets, ...sets, ...sets] }));
-    }
-  });
-
-  it('does not infer frequency from planned exercises, deleted sets, active or missing workouts', () => {
-    const workouts = [
-      ...completedWorkouts(5),
-      { id: 'active', endedAt: null, exercises: plan(['back-familiar']) },
-    ];
-    const sets = [
-      ...workouts.map((workout) => ({
-        workoutId: workout.id,
-        exerciseId: 'back-familiar',
-        deleted: true,
-      })),
-      { workoutId: 'active', exerciseId: 'back-familiar' },
-      { workoutId: 'missing', exerciseId: 'back-familiar' },
-    ];
-    for (let index = 0; index < 25; index += 1) {
-      const input = { catalog, workouts, today, seed: `unused-plans-${index}` };
-      expect(ids({ ...input, sets })).toEqual(
-        ids({ ...input, workouts: workouts.map((workout) => ({ ...workout, exercises: [] })) }),
-      );
-    }
-  });
-
-  it('gives liked exercises better odds without making them mandatory', () => {
-    const neutralCount = selectionCount({});
-    const likedCount = selectionCount({ preferences: new Map([['back-familiar', 'like']]) });
-    expect(likedCount).toBeGreaterThan(neutralCount + 40);
-    expect(likedCount).toBeLessThan(200);
-  });
-
-  it('prefers exercises from saved favorites even if the favorite has no performed sets', () => {
-    const workouts = [
-      { id: 'saved', endedAt: null, exercises: plan(['back-familiar']), isFavorite: true },
-    ];
-    const neutralCount = selectionCount({ workouts: [{ ...workouts[0]!, isFavorite: false }] });
-    const favoriteCount = selectionCount({ workouts });
-    expect(favoriteCount).toBeGreaterThan(neutralCount + 40);
-    expect(favoriteCount).toBeLessThan(200);
+  it('ignores active, skipped, deleted and duplicate sets', () => {
+    const input = history([a, b, c], [b]);
     expect(
-      selectionCount({
-        workouts: [{ ...workouts[0]!, exercises: plan(['back-familiar', 'back-familiar']) }],
-      }),
-    ).toBe(favoriteCount);
-  });
-
-  it('never reintroduces disliked exercises, even familiar favorites or fallback choices', () => {
-    const allowed = catalog[0]!;
-    const workouts = completedWorkouts(2).map((workout) => ({
-      ...workout,
-      exercises: plan(catalog.map((item) => item.id)),
-      isFavorite: true,
-    }));
-    const sets = catalog.map((item) => ({ workoutId: workouts[0]!.id, exerciseId: item.id }));
-    const preferences = new Map(
-      catalog.filter((item) => item.id !== allowed.id).map((item) => [item.id, 'dislike' as const]),
-    );
-    const input = {
-      catalog,
-      workouts,
-      sets,
-      preferences,
-      today,
-      previousExerciseIds: [allowed.id],
-    };
-    expect(buildSuggestedExercises(input)).toEqual([allowed]);
-    expect(
-      buildSuggestedExercises({
+      ids({
         ...input,
-        preferences: new Map(catalog.map((item) => [item.id, 'dislike'])),
+        workouts: [input.workouts[0], { ...input.workouts[1], endedAt: null }],
+        sets: [input.sets[0], input.sets[0], { ...input.sets[1], deleted: true }, input.sets[3]],
       }),
-    ).toEqual([]);
+    ).toEqual([a]);
   });
-
-  it('generates six distinct movements covering the usual muscles without any history', () => {
-    for (let index = 0; index < 30; index += 1) {
-      const result = buildSuggestedExercises({
-        catalog,
-        workouts: [],
-        today,
-        seed: `cold-${index}`,
-      });
-      expect(result).toHaveLength(6);
-      expect(new Set(result.map((item) => item.id)).size).toBe(6);
-      expect(new Set(result.flatMap((item) => item.primaryMuscles))).toEqual(new Set(muscles));
-    }
+  it('filters dislikes and missing exercises and dissolves broken pairs', () => {
+    const result = buildSuggestedPlan({
+      ...history([a, b, c]),
+      catalog: catalog.filter((e) => e.id !== c),
+      preferences: new Map([[a, 'dislike']]),
+    });
+    expect(result).toMatchObject([{ exerciseId: b, supersetGroup: null }]);
   });
-
-  it('rerolls to different membership while preserving available muscle coverage', () => {
-    for (let index = 0; index < 30; index += 1) {
-      const input = { catalog, workouts: [], today, seed: `force-different-${index}` };
-      const previousExerciseIds = ids(input);
-      // Reuse the seed to exercise the fallback when weighted selection repeats the same plan.
-      const next = buildSuggestedExercises({ ...input, previousExerciseIds });
-      expect(next).toHaveLength(6);
-      expect(new Set(next.map((item) => item.id)).size).toBe(6);
-      expect(new Set(next.map((item) => item.id))).not.toEqual(new Set(previousExerciseIds));
-      expect(new Set(next.flatMap((item) => item.primaryMuscles))).toEqual(new Set(muscles));
-    }
+  it('recovers performed exercises absent from the plan', () => {
+    const input = history([a, b]);
+    input.workouts[0].exercises = [];
+    expect(ids(input)).toEqual([a, b]);
   });
-
-  it('can reroll when the only alternative belongs to another muscle group', () => {
-    const limitedCatalog = [
-      ...muscles.map((muscle) => exercise(muscle, [muscle])),
-      exercise('calves-alternative', ['calves']),
-    ];
-    const input = { catalog: limitedCatalog, workouts: [], today, seed: 'limited-alternatives' };
-    const previousExerciseIds = ids(input);
-    const next = ids({ ...input, previousExerciseIds });
-    expect(next).toHaveLength(6);
-    expect(new Set(next)).not.toEqual(new Set(previousExerciseIds));
-    expect(next).toContain('calves-alternative');
-    expect(next.filter((id) => previousExerciseIds.includes(id))).toHaveLength(5);
+  it('cycles through unique options including different links', () => {
+    const input = history([a, b], [a, b], [a, b]);
+    input.workouts[0].exercises.forEach((item) => (item.supersetGroup = null));
+    const first = buildSuggestedPlan(input);
+    const second = buildSuggestedPlan({ ...input, previous: first });
+    expect(samePlan(first, second)).toBe(false);
+    expect(samePlan(first, buildSuggestedPlan({ ...input, previous: second }))).toBe(true);
   });
-
-  it('keeps every allowed exercise when the catalog has six or fewer instead of shrinking on reroll', () => {
-    for (const size of [0, 1, 3, 6]) {
-      const limitedCatalog = catalog.slice(0, size);
-      const input = { catalog: limitedCatalog, workouts: [], today, seed: 'small-catalog' };
-      expect(new Set(ids(input))).toEqual(new Set(limitedCatalog.map((item) => item.id)));
-      expect(new Set(ids({ ...input, previousExerciseIds: ids(input) }))).toEqual(
-        new Set(ids(input)),
-      );
-    }
+  it('uses stable singles without history and respects likes', () => {
+    const input = { ...history(), preferences: new Map([[c, 'like' as const]]) };
+    const first = buildSuggestedPlan(input);
+    expect(first[0].exerciseId).toBe(c);
+    expect(first.every((item) => item.supersetGroup === null)).toBe(true);
+    expect(samePlan(first, buildSuggestedPlan(input))).toBe(true);
+    expect(ids({ ...input, previous: first })).not.toContain(c);
   });
-
-  it('handles overlapping primary muscles and duplicate catalog entries without duplicate selections', () => {
-    const overlapping = exercise('back-and-delt', ['back', 'middle_delt']);
-    const input = {
-      catalog: [overlapping, overlapping, ...catalog],
-      workouts: [],
-      today,
-      preferences: new Map([['back-and-delt', 'like' as const]]),
-    };
-    for (let index = 0; index < 30; index += 1) {
-      const result = buildSuggestedExercises({ ...input, seed: `overlap-${index}` });
-      expect(result).toHaveLength(6);
-      expect(new Set(result.map((item) => item.id)).size).toBe(6);
-      expect(new Set(result.flatMap((item) => item.primaryMuscles))).toEqual(new Set(muscles));
-    }
+  it('returns an empty editable plan if nothing is allowed', () => {
+    expect(ids({ ...history([a]), catalog: [] })).toEqual([]);
   });
+});
 
-  it('does not mutate input arrays, plans, sets, preferences, or the previous suggestion', () => {
-    const workouts = Object.freeze(
-      completedWorkouts(2).map((workout) =>
-        Object.freeze({
-          ...workout,
-          exercises: Object.freeze(workout.exercises),
-          isFavorite: true,
-        }),
-      ),
-    );
-    const sets = Object.freeze([{ workoutId: workouts[0]!.id, exerciseId: 'back-familiar' }]);
-    const preferences = new Map([['back-familiar', 'like' as const]]);
-    const previousExerciseIds = Object.freeze(catalog.slice(0, 6).map((item) => item.id));
-    const input = {
-      catalog: Object.freeze([...catalog]),
-      workouts,
-      sets,
-      preferences,
-      previousExerciseIds,
-      today,
-    };
-    const before = structuredClone(input);
-    buildSuggestedExercises(input);
-    expect(input).toEqual(before);
+describe('program structure and favorites', () => {
+  it('continues a four day cycle even when another day is a favorite', () => {
+    const fourth = 'triceps-familiar';
+    const input = history([a], [b], [c], [fourth], [a], [b], [c]);
+    expect(
+      ids({ ...input, workouts: input.workouts.map((w, i) => ({ ...w, isFavorite: i === 0 })) }),
+    ).toEqual([fourth]);
+  });
+  it('prefers recurring muscle groups and links after a short outlier', () => {
+    const regular = [a, b, c, 'triceps-familiar'];
+    const input = history(regular, regular, regular, ['quadriceps-familiar']);
+    expect(ids(input)).toEqual(regular);
+  });
+  it('keeps a recurring triset intact', () => {
+    const input = history([a, b, c], [a, b, c], [a, b, c], ['quadriceps-familiar']);
+    for (const w of input.workouts.slice(0, 3)) w.exercises[2].supersetGroup = 1;
+    expect(buildSuggestedPlan(input).map((item) => item.supersetGroup)).toEqual([1, 1, 1]);
+  });
+  it('breaks a tie in favor of a familiar favorite', () => {
+    const input = history([a], [b], [c], ['triceps-familiar']);
+    expect(ids(input)).toEqual([c]);
+    expect(
+      ids({ ...input, workouts: input.workouts.map((w, i) => ({ ...w, isFavorite: i === 1 })) }),
+    ).toEqual([b]);
+  });
+  it('offers an older favorite as an alternative without changing the cycle', () => {
+    const input = history([a, b], ...Array.from({ length: 12 }, () => [c]));
+    const workouts = input.workouts.map((w, i) => ({ ...w, isFavorite: i === 0 }));
+    const previous = buildSuggestedPlan({ ...input, workouts });
+    expect(previous.map((item) => item.exerciseId)).toEqual([c]);
+    expect(ids({ ...input, workouts, previous })).toEqual([a, b]);
+  });
+  it('preserves an unperformed favorite as a template and filters dislikes', () => {
+    const input = history([a, b, c]);
+    const result = buildSuggestedPlan({
+      ...input,
+      workouts: [{ ...input.workouts[0], isFavorite: true }],
+      sets: [],
+      preferences: new Map([[c, 'dislike']]),
+    });
+    expect(result.map((item) => item.exerciseId)).toEqual([a, b]);
+    expect(result.map((item) => item.supersetGroup)).toEqual([1, 1]);
   });
 });
