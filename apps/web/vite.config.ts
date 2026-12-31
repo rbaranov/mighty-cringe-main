@@ -10,6 +10,19 @@ export default defineConfig({
       includeAssets: ['icon-192.png', 'icon-512.png', 'icon-1024.png', 'apple-touch-icon.png'],
       workbox: {
         importScripts: ['push-handler.js'],
+        globPatterns: ['**/*.{js,css,html,ico,svg,webp,txt}'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin && url.pathname === '/ecorche.meshopt.glb',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'anatomy-v1',
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 1 },
+            },
+          },
+        ],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
@@ -21,9 +34,10 @@ export default defineConfig({
         name: 'MightyCringe',
         short_name: 'MightyCringe',
         description: 'Твой офлайн-first помощник для силовых тренировок.',
-        theme_color: '#f4e8cf',
-        background_color: '#f4e8cf',
+        theme_color: '#f3f5f8',
+        background_color: '#f3f5f8',
         display: 'standalone',
+        orientation: 'portrait-primary',
         start_url: '/',
         scope: '/',
         lang: 'ru',

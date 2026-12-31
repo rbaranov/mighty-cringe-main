@@ -30,6 +30,7 @@ const muscleNames: Record<'ru' | 'en', Record<Muscle, string>> = {
     glutes: 'Ягодицы',
     adductors: 'Приводящие мышцы',
     calves: 'Икры',
+    rotator_cuff: 'Вращательная манжета плеча',
     core: 'Кор',
   },
   en: {
@@ -45,6 +46,7 @@ const muscleNames: Record<'ru' | 'en', Record<Muscle, string>> = {
     glutes: 'Glutes',
     adductors: 'Adductors',
     calves: 'Calves',
+    rotator_cuff: 'Rotator cuff',
     core: 'Core',
   },
 };

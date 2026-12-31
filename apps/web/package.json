@@ -17,12 +17,15 @@
     "@tanstack/react-query": "^5.85.0",
     "dexie": "^4.2.0",
     "dexie-react-hooks": "^1.1.7",
+    "lucide-react": "^1.97.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^5.0.0",
     "fake-indexeddb": "^6.0.0",
     "typescript": "^5.8.0",

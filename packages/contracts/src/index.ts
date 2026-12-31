@@ -15,6 +15,7 @@ export const muscleGroups = [
   'glutes',
   'adductors',
   'calves',
+  'rotator_cuff',
   'core',
 ] as const;
 

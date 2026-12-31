@@ -10,12 +10,15 @@ const [index, serviceWorker, manifestText] = await Promise.all([
 const manifest = JSON.parse(manifestText);
 
 assert.equal(manifest.display, 'standalone');
+assert.equal(manifest.orientation, 'portrait-primary');
+assert.match(serviceWorker, /ecorche.meshopt.glb/);
+assert.match(serviceWorker, /muscles\/chest.webp/);
 assert.equal(manifest.start_url, '/');
 assert.equal(manifest.scope, '/');
 assert.equal(manifest.name, 'MightyCringe');
 assert.equal(manifest.short_name, 'MightyCringe');
-assert.equal(manifest.theme_color, '#f4e8cf');
-assert.equal(manifest.background_color, '#f4e8cf');
+assert.equal(manifest.theme_color, '#f3f5f8');
+assert.equal(manifest.background_color, '#f3f5f8');
 assert.match(index, /rel="manifest" href="\/manifest\.webmanifest"/);
 assert.match(index, /rel="icon" href="\/icon-192\.png"/);
 assert.match(index, /rel="apple-touch-icon" href="\/apple-touch-icon\.png"/);
