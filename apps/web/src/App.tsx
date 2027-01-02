@@ -1,19 +1,10 @@
 import {
   NotebookPen,
-  ChartNoAxesCombined,
-  BookOpen,
-  Settings2,
-  Mic,
   Ellipsis,
-  Shuffle,
-  Play,
   ThumbsUp,
   ThumbsDown,
   Search,
   SlidersHorizontal,
-  CirclePlus,
-  Dumbbell,
-  ChevronRight,
   Plus,
   Check,
 } from 'lucide-react';
@@ -2219,6 +2210,7 @@ function AuthenticatedAppContent({
               ) : (
                 <NavIcon name="explain" />
               )}
+              <i aria-hidden="true">✦</i>
             </span>
             <span className="tab-label">{tr(locale, 'Пояснить', 'Describe')}</span>
           </button>
@@ -2573,13 +2565,10 @@ function WorkoutView({
             onClick={() => onOpenExercise(exercise)}
             type="button"
           >
-            <MuscleThumb exercise={exercise} />
             <strong>{exerciseName(exercise, locale)}</strong>
             <span className="exercise-card-meta">
               <small>{muscleLabel(exercise.primaryMuscles[0], locale)}</small>
-              {exercise.equipment.length > 0 && (
-                <small>{equipmentName(exercise.equipment[0], locale)}</small>
-              )}
+              <Tag tag={exercise.tag} />
               {item.supersetGroup !== null && (
                 <span className="superset-label">
                   {workoutGroupLabel(displayGroupSizes.get(item.supersetGroup) ?? 2, locale)}{' '}
@@ -2594,7 +2583,7 @@ function WorkoutView({
             onClick={() => setOptionsItemId(item.id)}
             type="button"
           >
-            <Ellipsis size={20} />
+            •••
           </button>
         </div>
         <PreviousExerciseResult exerciseId={exercise.id} sets={sets} workouts={workouts} />
@@ -2611,6 +2600,29 @@ function WorkoutView({
             workout={autoFinishedWorkout}
           />
         )}
+        {latestCompletedWorkout && (
+          <button
+            className="latest-workout-result"
+            type="button"
+            onClick={() => onShowWorkoutResult(latestCompletedWorkout)}
+          >
+            <span>{tr(locale, 'Итог последней тренировки', 'Latest workout result')}</span>
+            <small>
+              {new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+                day: 'numeric',
+                month: 'short',
+              }).format(new Date(latestCompletedWorkout.startedAt))}
+            </small>
+            <span aria-hidden="true">→</span>
+          </button>
+        )}
+        <FavoriteWorkoutsSection
+          exercises={catalog}
+          onRemove={onRemoveFavorite}
+          onRename={onRenameFavorite}
+          onRepeat={onRepeatFavorite}
+          workouts={favoriteWorkouts}
+        />
         <div className="workout-plan-heading">
           <h1>{tr(locale, 'План на сегодня', "Today's plan")}</h1>
           <p role="status">
@@ -2619,37 +2631,38 @@ function WorkoutView({
               : formatExerciseCount(plan.length, locale)}
           </p>
         </div>
-        <div className="day-actions">
-          <button
-            className="button ghost workout-plan-regenerate"
-            disabled={!canRegeneratePlan || regeneratingPlan}
-            onClick={() => {
-              setOptionsItemId(null);
-              onRegeneratePlan();
-            }}
-            type="button"
-          >
-            <Shuffle size={17} />
-            {regeneratingPlan
-              ? tr(locale, 'Подбираем…', 'Choosing…')
-              : tr(locale, 'Другой вариант', 'Another option')}
-          </button>
-
-          <button
-            className="button primary action workout-plan-start"
-            disabled={regeneratingPlan || draftPlan === null}
-            onClick={onStart}
-            type="button"
-          >
-            <Play size={16} fill="currentColor" />
-            {tr(locale, 'Начать тренировку', 'Start workout')}
-          </button>
-        </div>
-        {draftPlanNotice && (
-          <p className="workout-plan-notice" role="status">
-            {draftPlanNotice}
-          </p>
-        )}
+        <p className="intro workout-plan-intro">
+          {tr(
+            locale,
+            'Учитываем частые упражнения, отметки «нравится» и избранные тренировки.',
+            'Based on your frequent exercises, likes and favorite workouts.',
+          )}
+        </p>
+        <button
+          className="button ghost workout-plan-regenerate"
+          disabled={!canRegeneratePlan || regeneratingPlan}
+          onClick={() => {
+            setOptionsItemId(null);
+            onRegeneratePlan();
+          }}
+          type="button"
+        >
+          <span aria-hidden="true">↻</span>{' '}
+          {regeneratingPlan
+            ? tr(locale, 'Подбираем…', 'Choosing…')
+            : tr(locale, 'Другой вариант', 'Another option')}
+        </button>
+        <p className="workout-plan-notice" role="status">
+          {draftPlanNotice}
+        </p>
+        <button
+          className="button primary action workout-plan-start"
+          disabled={regeneratingPlan || draftPlan === null}
+          onClick={onStart}
+          type="button"
+        >
+          {tr(locale, 'Начать тренировку', 'Start workout')}
+        </button>
         <div className="exercise-list draft-plan-list">
           {displayGroups.map((group) => {
             if (group.supersetGroup === null) return renderDraftEntry(group.entries[0]);
@@ -2681,32 +2694,9 @@ function WorkoutView({
             onClick={onAddExercise}
             type="button"
           >
-            <CirclePlus size={19} /> {tr(locale, 'Добавить упражнение', 'Add exercise')}
+            ＋ {tr(locale, 'Добавить упражнение', 'Add exercise')}
           </button>
         </div>
-        {latestCompletedWorkout && (
-          <button
-            className="latest-workout-result"
-            type="button"
-            onClick={() => onShowWorkoutResult(latestCompletedWorkout)}
-          >
-            <span>{tr(locale, 'Итог последней тренировки', 'Latest workout result')}</span>
-            <small>
-              {new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
-                day: 'numeric',
-                month: 'short',
-              }).format(new Date(latestCompletedWorkout.startedAt))}
-            </small>
-            <span aria-hidden="true">→</span>
-          </button>
-        )}
-        <FavoriteWorkoutsSection
-          exercises={catalog}
-          onRemove={onRemoveFavorite}
-          onRename={onRenameFavorite}
-          onRepeat={onRepeatFavorite}
-          workouts={favoriteWorkouts}
-        />
         <ExerciseOptionsSheet
           exercise={optionsSelection?.exercise ?? null}
           hasLoggedSets={false}
@@ -3287,7 +3277,7 @@ function ExerciseDetailView({
         <ExercisePreferenceControls compact onToggle={onTogglePreference} value={preference} />
       </div>
       <div className="exercise-detail-meta">
-        <Dumbbell size={16} />
+        <Tag tag={exercise.tag} />
         <span>
           {standard.equipment.map((e) => equipmentName(e, locale)).join(', ') ||
             (instructions
@@ -3695,7 +3685,7 @@ function CatalogView({
   return (
     <section className="screen library">
       <div className="library-title">
-        <h1>{tr(locale, 'Упражнения', 'Exercises')}</h1>
+        <h1>{tr(locale, 'Каталог упражнений', 'Exercise catalog')}</h1>
         <button type="button" aria-expanded={filters} onClick={() => setFilters(!filters)}>
           <SlidersHorizontal size={17} />
           {tr(locale, 'Фильтры', 'Filters')}
@@ -3853,7 +3843,7 @@ function CatalogView({
                   {exercise.scope === 'user' ? ' / ' + tr(locale, 'Моё', 'Personal') : ''}
                 </small>
               </div>
-              <ChevronRight className="catalog-arrow" size={17} />
+              <Tag tag={exercise.tag} />
             </button>
             <ExercisePreferenceControls
               compact
@@ -4804,14 +4794,45 @@ function Tab({
 }
 
 function NavIcon({ name }: { name: 'workout' | 'progress' | 'explain' | 'catalog' | 'settings' }) {
-  const Icon = {
-    workout: Dumbbell,
-    progress: ChartNoAxesCombined,
-    explain: Mic,
-    catalog: BookOpen,
-    settings: Settings2,
-  }[name];
-  return <Icon size={22} aria-hidden="true" />;
+  const paths = {
+    workout: (
+      <>
+        <path d="M5 8v8M8 6v12M16 6v12M19 8v8M8 12h8" />
+      </>
+    ),
+    progress: (
+      <>
+        <path d="M4 19V5M4 19h16" />
+        <path d="m7 15 4-4 3 2 5-6" />
+      </>
+    ),
+    explain: (
+      <>
+        <path d="M12 15.5a3.5 3.5 0 0 0 3.5-3.5V7a3.5 3.5 0 1 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z" />
+        <path d="M5.5 11.5v.5a6.5 6.5 0 0 0 13 0v-.5M12 18.5V21M9 21h6" />
+      </>
+    ),
+    catalog: (
+      <>
+        <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H11v16H7.5A2.5 2.5 0 0 0 5 21.5v-16Z" />
+        <path d="M19 5.5A2.5 2.5 0 0 0 16.5 3H13v16h3.5a2.5 2.5 0 0 1 2.5 2.5v-16Z" />
+      </>
+    ),
+    settings: (
+      <>
+        <circle cx="12" cy="12" r="3" />
+        <path
+          d="M19 13.5v-3l-2-.7a7 7 0 0 0-.7-1.6l.9-1.9-2.1-2.1-1.9.9a7 7 0 0 0-1.6-.7L10.5 2h-3l-.7 2a7 7 0 0 0-1.6.7l-1.9-.9-2.1 2.1.9 1.9a7 7 0 0 0-.7 1.6L0 10.5v3l2 .7a7 7 0 0 0 .7 1.6l-.9 1.9 2.1 2.1 1.9-.9a7 7 0 0 0 1.6.7l.7 2.4h3l.7-2a7 7 0 0 0 1.6-.7l1.9.9 2.1-2.1-.9-1.9a7 7 0 0 0 .7-1.6l1.8-.6Z"
+          transform="translate(2)"
+        />
+      </>
+    ),
+  };
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      {paths[name]}
+    </svg>
+  );
 }
 
 function SyncStatusIcon({

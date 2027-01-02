@@ -1,16 +1,3 @@
-import {
-  Play,
-  UserRound,
-  CloudDownload,
-  TriangleAlert,
-  UsersRound,
-  ContactRound,
-  Bell,
-  Mic,
-  Languages,
-  ChevronRight,
-} from 'lucide-react';
-import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 
 import type {
@@ -151,7 +138,7 @@ export function SettingsView({
                   'Прослушать или удалить сохранённое аудио',
                   'Play or delete saved audio',
                 )}
-                icon={<Play size={19} />}
+                icon="▶"
                 onClick={() => setSection('recordings')}
                 status={`${recordingCount}`}
                 title={tr(locale, 'Записи команд', 'Command recordings')}
@@ -203,6 +190,7 @@ export function SettingsView({
     <section className="screen settings-home">
       <div className="settings-home-heading">
         <div>
+          <p className="eyebrow">{tr(locale, 'Профиль', 'Profile')}</p>
           <h1>{tr(locale, 'Настройки', 'Settings')}</h1>
         </div>
         <a
@@ -224,7 +212,7 @@ export function SettingsView({
       <div className="settings-menu">
         <MenuItem
           description={user.email}
-          icon={<UserRound size={19} />}
+          icon="R"
           onClick={() => setSection('account')}
           status={roleLabel(user.role, locale)}
           title={tr(locale, 'Аккаунт', 'Account')}
@@ -243,7 +231,7 @@ export function SettingsView({
                   'Local copy of workouts and measurements',
                 )
           }
-          icon={conflicts.length > 0 ? <TriangleAlert size={19} /> : <CloudDownload size={19} />}
+          icon={conflicts.length > 0 ? '!' : '↓'}
           onClick={() => setSection('data')}
           status={conflicts.length > 0 ? `${conflicts.length}` : 'JSON'}
           title={tr(locale, 'Данные и экспорт', 'Data and export')}
@@ -255,7 +243,7 @@ export function SettingsView({
             'Кто может смотреть и изменять твой журнал',
             'Who can view and edit your journal',
           )}
-          icon={<UsersRound size={19} />}
+          icon="◎"
           onClick={() => setSection('coach')}
           status={
             coachName === undefined
@@ -271,14 +259,14 @@ export function SettingsView({
               'Приглашения и ведение тренировок',
               'Invitations and training management',
             )}
-            icon={<ContactRound size={19} />}
+            icon="↗"
             onClick={onOpenTrainer}
             title={tr(locale, 'Подопечные', 'Athletes')}
           />
         )}
         <MenuItem
           description={tr(locale, 'Расписание и тихие часы', 'Schedule and quiet hours')}
-          icon={<Bell size={19} />}
+          icon="◷"
           onClick={() => setSection('notifications')}
           status={
             notificationsEnabled === null
@@ -295,7 +283,7 @@ export function SettingsView({
             'Согласие, обработка и приватность',
             'Consent, processing, and privacy',
           )}
-          icon={<Mic size={19} />}
+          icon="⌁"
           onClick={() => setSection('audio')}
           status={
             audioStatus === 'ready'
@@ -314,7 +302,7 @@ export function SettingsView({
             'Язык интерфейса и отображение веса',
             'Interface language and weight display',
           )}
-          icon={<Languages size={19} />}
+          icon="Aa"
           onClick={() => setSection('preferences')}
           status={`${locale === 'ru' ? 'Русский' : 'English'} · ${
             unitSystem === 'metric' ? tr(locale, 'кг / см', 'kg / cm') : 'lb / in'
@@ -529,7 +517,7 @@ function MenuItem({
   urgent = false,
 }: {
   description: string;
-  icon: ReactNode;
+  icon: string;
   onClick: () => void;
   status?: string;
   title: string;
@@ -550,7 +538,7 @@ function MenuItem({
       </span>
       <span className="settings-menu-end">
         {status && <small>{status}</small>}
-        <ChevronRight aria-hidden="true" size={16} />
+        <b aria-hidden="true">→</b>
       </span>
     </button>
   );
