@@ -3496,11 +3496,11 @@ function ExerciseDetailView({
                   type="button"
                 >
                   <img
-                    alt={tr(
-                      locale,
-                      `Превью видео: ${primaryVideo.title}`,
-                      `Video preview: ${primaryVideo.title}`,
-                    )}
+                    key={primaryVideoId}
+                    alt=""
+                    onError={(e) => {
+                      e.currentTarget.hidden = true;
+                    }}
                     loading="lazy"
                     src={`https://i.ytimg.com/vi/${primaryVideoId}/hqdefault.jpg`}
                   />
