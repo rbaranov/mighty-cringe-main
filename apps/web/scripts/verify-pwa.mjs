@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { muscleGroups } from '@mighty-cringe/contracts';
 
 const dist = new URL('../dist/', import.meta.url);
 const [index, serviceWorker, manifestText] = await Promise.all([
@@ -12,7 +13,9 @@ const manifest = JSON.parse(manifestText);
 assert.equal(manifest.display, 'standalone');
 assert.equal(manifest.orientation, 'portrait-primary');
 assert.match(serviceWorker, /ecorche.meshopt.glb/);
-assert.match(serviceWorker, /muscles\/chest.webp/);
+for (const asset of ['icon-512.png', ...muscleGroups.map((group) => `muscles/${group}.webp`)]) {
+  assert.ok(serviceWorker.includes(asset), `${asset} must be available in the offline journal`);
+}
 assert.equal(manifest.start_url, '/');
 assert.equal(manifest.scope, '/');
 assert.equal(manifest.name, 'MightyCringe');

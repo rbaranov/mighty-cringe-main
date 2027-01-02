@@ -265,14 +265,6 @@ export function ProgressView({
   return (
     <section className="screen progress-screen progress-redesign" ref={screenRef}>
       <h1>{tr(locale, 'Прогресс', 'Progress')}</h1>
-      <p className="intro">
-        {tr(
-          locale,
-          'Твои тренировки, сила и изменения тела.',
-          'Your workouts, strength and body changes.',
-        )}
-      </p>
-
       {latestCompletedWorkout && onShowWorkoutResult && (
         <button
           className="progress-latest-result"
@@ -742,7 +734,7 @@ export function ProgressView({
               <p className="progress-empty">
                 {tr(
                   locale,
-                  'После первой завершённой тренировки здесь появится честная динамика по каждому упражнению.',
+                  'Заверши первую тренировку, чтобы увидеть результаты по упражнениям.',
                   'Complete your first workout to see progress for each exercise.',
                 )}
               </p>
