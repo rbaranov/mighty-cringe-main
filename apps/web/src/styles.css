@@ -3506,18 +3506,6 @@ small,
   display: grid;
   gap: 7px;
 }
-.technique-links a {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 11px;
-  padding: 11px 12px;
-  background: var(--accent-soft);
-  color: var(--accent-deep);
-  font-size: 13px;
-  font-weight: 750;
-  text-decoration: none;
-}
 .detail-set-list,
 .previous-workouts {
   display: grid;
@@ -3892,28 +3880,6 @@ small,
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin-top: 9px;
-}
-.technique-video-actions a {
-  display: inline-flex;
-  min-height: 42px;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 9px 11px;
-  border-radius: 12px;
-  background: var(--surface-soft);
-  color: var(--accent-deep);
-  font-size: 11px;
-  font-weight: 800;
-  text-align: center;
-  text-decoration: none;
-}
-.technique-video-actions a:first-child {
-  background: var(--accent-soft);
-}
-.technique-video-actions span {
-  font-size: 16px;
-  line-height: 1;
 }
 .technique-links {
   margin-top: 12px;
@@ -5564,19 +5530,6 @@ body {
   background: var(--accent);
   color: var(--surface);
   box-shadow: 3px 3px 0 var(--ink);
-}
-
-.technique-video-actions a,
-.technique-links a {
-  border: 1px solid var(--ink);
-  border-radius: 2px;
-  background: var(--surface-soft);
-  color: var(--ink);
-}
-
-.technique-video-actions a:first-child {
-  background: var(--accent);
-  color: var(--surface);
 }
 
 .detail-set,

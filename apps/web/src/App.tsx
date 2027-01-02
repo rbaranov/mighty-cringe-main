@@ -1,4 +1,6 @@
 import {
+  ArrowUpRight,
+  RefreshCw,
   NotebookPen,
   ChartNoAxesCombined,
   BookOpen,
@@ -3360,10 +3362,12 @@ function ExerciseDetailView({
             role="group"
           >
             <button className="button ghost" onClick={onReplaceExercise} type="button">
-              ↻ {tr(locale, 'Заменить', 'Replace')}
+              <RefreshCw size={17} aria-hidden="true" />
+              {tr(locale, 'Заменить', 'Replace')}
             </button>
             <button className="button primary" onClick={() => onAddSet(exercise)} type="button">
-              ＋ {tr(locale, 'Подход', 'Set')}
+              <Plus size={19} aria-hidden="true" />
+              {tr(locale, 'Подход', 'Set')}
             </button>
           </div>
         )}
@@ -3501,7 +3505,7 @@ function ExerciseDetailView({
                     src={`https://i.ytimg.com/vi/${primaryVideoId}/hqdefault.jpg`}
                   />
                   <span className="technique-play" aria-hidden="true">
-                    ▶
+                    <Play size={24} fill="currentColor" />
                   </span>
                   <strong>{primaryVideo.title}</strong>
                 </button>
@@ -3516,24 +3520,39 @@ function ExerciseDetailView({
                     {exerciseName(exercise, locale).slice(0, 1)}
                   </span>
                   <span className="technique-play" aria-hidden="true">
-                    ↗
+                    <ArrowUpRight size={26} />
                   </span>
                   <strong>{primaryVideo.title}</strong>
                 </a>
               )}
               <div className="technique-video-actions">
-                <a href={primaryVideo.url} rel="noreferrer" target="_blank">
-                  <span aria-hidden="true">↗</span>
+                <a
+                  className="button primary"
+                  href={primaryVideo.url}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <ArrowUpRight size={17} aria-hidden="true" />
                   {tr(locale, 'Открыть видео', 'Open video')}
                 </a>
-                <a href={fallbackVideoUrl} rel="noreferrer" target="_blank">
-                  <span aria-hidden="true">⌕</span>
+                <a
+                  className="button ghost"
+                  href={fallbackVideoUrl}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <Search size={17} aria-hidden="true" />
                   {tr(locale, 'Найти другие', 'Find others')}
                 </a>
               </div>
             </>
           ) : (
-            <a className="video-search" href={fallbackVideoUrl} rel="noreferrer" target="_blank">
+            <a
+              className="button ghost video-search"
+              href={fallbackVideoUrl}
+              rel="noreferrer"
+              target="_blank"
+            >
               <Search size={17} />
               {tr(locale, 'Найти видео на YouTube', 'Find a video on YouTube')}
             </a>
@@ -3541,8 +3560,14 @@ function ExerciseDetailView({
           {alternativeVideos.length > 0 && (
             <div className="technique-links">
               {alternativeVideos.map((video) => (
-                <a href={video.url} key={video.url} rel="noreferrer" target="_blank">
-                  <span aria-hidden="true">▶</span>
+                <a
+                  className="button ghost"
+                  href={video.url}
+                  key={video.url}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <Play size={17} aria-hidden="true" />
                   {video.title}
                 </a>
               ))}

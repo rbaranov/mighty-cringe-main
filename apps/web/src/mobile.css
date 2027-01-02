@@ -78,7 +78,8 @@ summary {
   user-select: none;
   -webkit-user-select: none;
 }
-button:not(:disabled):active {
+button:not(:disabled):active,
+a.button:active {
   opacity: 0.78;
 }
 button:focus-visible,
@@ -637,8 +638,7 @@ a:focus-visible {
   color: inherit;
 }
 .library-title,
-.library-title button,
-.video-search {
+.library-title button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -854,9 +854,33 @@ a:focus-visible {
 .detail-dock:empty {
   display: none;
 }
-.detail-dock .button.primary {
-  height: 48px;
+.detail-dock .button,
+.technique-section .button {
+  min-height: 48px;
   width: auto;
+  text-align: center;
+  text-decoration: none;
+}
+.technique-section .button {
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.technique-section .button svg {
+  flex: none;
+}
+.technique-section .section-head {
+  margin-top: 0;
+}
+.technique-section .section-head h2 {
+  margin: 0;
+}
+.technique-section .video-search {
+  width: 100%;
+}
+@media (max-width: 379px) {
+  .technique-section .technique-video-actions {
+    grid-template-columns: 1fr;
+  }
 }
 .detail-dock .button.primary:disabled {
   opacity: 1;
@@ -900,10 +924,8 @@ a:focus-visible {
   box-shadow: none;
   border: 0;
 }
-.video-search {
-  min-height: 44px;
-  justify-content: flex-start;
-  color: var(--accent-deep);
+.technique-play svg {
+  display: block;
 }
 .anatomy {
   display: block;
@@ -946,6 +968,16 @@ a:focus-visible {
   width: 100%;
   height: 100%;
   touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+.atlas-stage canvas:active {
+  cursor: grabbing;
+}
+.atlas-stage canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
 }
 .atlas-stage [role='status'] {
   position: absolute;
@@ -965,7 +997,7 @@ a:focus-visible {
   border: 0;
   background: #ffffffde;
   color: var(--ink);
-  border-radius: 13px;
+  border-radius: 14px;
   min-width: 44px;
   min-height: 44px;
   font-size: 13px;
@@ -974,13 +1006,6 @@ a:focus-visible {
 .anatomy button svg {
   width: 19px;
   height: 19px;
-}
-.atlas-tools {
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  display: grid;
-  gap: 4px;
 }
 .anatomy button[aria-pressed='true'],
 .atlas-player button:first-child {
@@ -993,16 +1018,10 @@ a:focus-visible {
   left: 8px;
   top: 8px;
 }
-.anatomy .atlas-focus {
-  position: absolute;
-  left: 8px;
-  top: 56px;
-  padding: 0 9px;
-}
 .anatomy .atlas-isolate {
   top: auto;
-  bottom: 7px;
-  font-size: 11px;
+  bottom: 8px;
+  font-size: 12px;
   padding: 0 9px;
 }
 .atlas-player {
@@ -1015,7 +1034,7 @@ a:focus-visible {
 .atlas-player input {
   flex: 1;
   min-width: 0;
-  height: 41px;
+  height: 44px;
   accent-color: var(--accent);
 }
 .atlas-legend {
@@ -1300,9 +1319,6 @@ a:focus-visible {
   font-weight: 500;
   text-transform: none;
 }
-.anatomy:not(.expanded) .atlas-stage canvas {
-  touch-action: pan-y pinch-zoom;
-}
 .app-shell .library-search input::placeholder {
   font-size: 15px;
   color: var(--muted);
@@ -1478,7 +1494,7 @@ a:focus-visible {
   color: white;
   background: var(--ink);
 }
-@media (min-height: 761px) {
+@media (min-height: 660px) {
   .app-shell .app-content:has(.detail-dock:not(:empty)) {
     margin-bottom: calc(var(--dock) + 68px);
     padding-bottom: 12px;
@@ -1493,15 +1509,6 @@ a:focus-visible {
   .app-shell .exercise-detail-screen {
     padding-bottom: 4px;
   }
-  .detail-dock {
-    position: static;
-    padding: 12px 0;
-    transform: none;
-    background: none;
-  }
-  .anatomy:not(.expanded) .atlas-stage {
-    height: clamp(218px, 38dvh, 268px);
-  }
   .app-shell-detail .screen .exercise-detail-title h1 {
     font-size: 19px;
   }
@@ -1510,5 +1517,17 @@ a:focus-visible {
   }
   .exercise-detail-screen .exercise-segments {
     margin-bottom: 8px;
+  }
+}
+
+@media (max-height: 659px) {
+  .detail-dock {
+    position: static;
+    padding: 12px 0;
+    transform: none;
+    background: none;
+  }
+  .anatomy:not(.expanded) .atlas-stage {
+    height: clamp(218px, 38dvh, 268px);
   }
 }

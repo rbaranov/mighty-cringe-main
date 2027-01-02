@@ -2,6 +2,8 @@ import * as T from 'three';
 import { loadAtlas, makeRig, V } from './rig';
 import { cycleSeconds, pose, type Prop } from './pose';
 import { guide } from './guide';
+import { makeOrbit } from './orbit';
+import { bindGestures } from './gestures';
 import type { Exercise } from '@mighty-cringe/contracts';
 
 export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signal: AbortSignal) {
@@ -17,7 +19,6 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new T.Scene();
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 25);
   const sky = new T.HemisphereLight(0xffffff, 0xd3e1ff, 1.24);
   const key = new T.DirectionalLight(0xfff7eb, 2.24);
   key.position.set(-3, 4, 3);
@@ -77,99 +78,91 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
   // Fit a complete repetition once. The camera must not jump as the athlete moves.
   const samples = Array.from({ length: 11 }, (_, i) => pose(g, i / 10));
   const points = samples.flatMap((sample) => sample.points);
-  // Envelope of the main muscle on the near side throughout the movement.
-  const closePoints = samples.flatMap(({ matrices }) =>
-    rig.landmarks.map(({ p, b1, b2, t }) =>
-      p.clone().applyMatrix4(matrices[b1]).lerp(p.clone().applyMatrix4(matrices[b2]), t),
-    ),
-  );
-  let framing = points;
-  const bounds = new T.Box3().setFromPoints(points);
-  const center = bounds.getCenter(new V());
-  const startingAngle =
-    n === 55
-      ? 0.91
-      : [3, 13, 18, 31, 49, 53, 63, 66].includes(n)
-        ? 1.04
-        : exercise.primaryMuscles[0] === 'back' || [20, 22, 30, 36, 65, 37].includes(n)
-          ? 2.54
-          : [5, 7, 10, 17, 23, 28, 33, 39, 41, 45, 50, 61, 62, 70, 71, 74, 77, 78, 79, 80].includes(
-                n,
-              )
-            ? 1.11
-            : 0.55;
-  const startTilt = [3, 13, 18, 31, 49, 53, 63, 66].includes(n) ? 0.43 : 0.1;
-  let yaw = startingAngle,
-    elevation = startTilt,
-    zoom = 1,
-    frame = 0,
-    focus = center.clone(),
-    isolated = false;
-  const target = new V();
-  function fit() {
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    if (w < 1 || h < 1) return;
-    renderer.setSize(w, h, false);
-    const ratio = w / h;
-    const axis = new V(
-      Math.sin(yaw) * Math.cos(elevation),
-      Math.sin(elevation),
-      Math.cos(yaw) * Math.cos(elevation),
-    );
-    camera.position.copy(focus).addScaledVector(axis, 5);
-    camera.lookAt(focus);
-    camera.updateMatrixWorld();
-    const all = new T.Box3().setFromPoints(
-      framing.map((p) => p.clone().applyMatrix4(camera.matrixWorldInverse)),
-    );
-    // The projected centre can shift with the angle. Preserve the user's pan.
-    const mid = all
-      .getCenter(new V())
-      .sub(
-        new T.Box3()
-          .setFromPoints(framing)
-          .getCenter(new V())
-          .applyMatrix4(camera.matrixWorldInverse),
-      );
-    const pad =
-      framing !== points
-        ? 0.118
-        : [17, 50].includes(n)
-          ? 0.23
-          : [3, 5, 9, 18, 53, 54, 61, 62, 71, 72, 74].includes(n)
-            ? 0.193
-            : 0.131;
-    const size =
-      Math.max((all.max.x - all.min.x + 2 * pad) / ratio, all.max.y - all.min.y + 2 * pad) /
-      (2 * zoom);
-    camera.left = mid.x - size * ratio;
-    camera.right = mid.x + size * ratio;
-    camera.top = mid.y + size;
-    camera.bottom = mid.y - size;
-    camera.updateProjectionMatrix();
-    key.position.set(-3, 4, 3).applyAxisAngle(up, yaw);
-    rim.position.set(2, 2, -3).applyAxisAngle(up, yaw);
+  const primary = exercise.primaryMuscles[0];
+  const supine = [3, 13, 18, 31, 39, 49, 53, 63, 66].includes(n);
+  function initialYaw() {
+    if (supine) return 1.04;
+    if (['back', 'rear_delt', 'glutes', 'calves', 'hamstrings'].includes(primary) || n === 65)
+      return 2.54;
+    if (primary === 'triceps') return 2.03;
+    if (primary === 'middle_delt' || n === 55) return 0.92;
+    if ([5, 10, 17, 33, 41, 45, 50, 61, 62, 70, 77, 78, 80].includes(n)) return 1.11;
+    return 0.55;
   }
-  function render(progress = frame) {
-    frame = progress;
-    const movement = pose(g, progress);
+  const startTilt = supine ? 0.43 : 0.1;
+  const padding = [17, 50].includes(n)
+    ? 0.23
+    : [3, 5, 9, 18, 53, 54, 61, 62, 71, 72, 74].includes(n)
+      ? 0.193
+      : 0.131;
+  const orbit = makeOrbit(points, rig.targets, padding, initialYaw(), startTilt);
+  let movement = samples[0],
+    isolated = false;
+  let pending = 0;
+  function draw() {
+    if (pending) cancelAnimationFrame(pending);
+    pending = 0;
+    orbit.follow(movement);
+    rig.reveal(orbit.channel, orbit.tracking);
+    renderer.render(scene, orbit.camera);
+  }
+  // Both fingers can move within a single display frame.
+  function requestDraw() {
+    if (!pending) pending = requestAnimationFrame(draw);
+  }
+  function light() {
+    key.position.set(-3, 4, 3).applyAxisAngle(up, orbit.yaw);
+    rim.position.set(2, 2, -3).applyAxisAngle(up, orbit.yaw);
+  }
+  bindGestures(
+    canvas,
+    {
+      zoom(factor, at) {
+        orbit.scale(factor, movement, at);
+        requestDraw();
+      },
+      rotate(dx, dy) {
+        orbit.rotate(dx, dy);
+        light();
+        requestDraw();
+      },
+      toggle(at) {
+        orbit.toggle(movement, at);
+        light();
+        requestDraw();
+      },
+      reset() {
+        orbit.reset();
+        light();
+        requestDraw();
+      },
+    },
+    signal,
+  );
+  function render(progress?: number) {
+    if (progress !== undefined) movement = pose(g, progress);
     rig.bones.forEach((bone, i) => {
       bone.matrix.copy(movement.matrices[i]);
       bone.matrixWorldNeedsUpdate = true;
     });
     rig.shape.set(movement.shape);
     movement.props.forEach(place);
-    renderer.render(scene, camera);
+    draw();
   }
   function resize() {
-    fit();
-    render();
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (w < 1 || h < 1) return;
+    renderer.setSize(w, h, false);
+    orbit.fit(w, h);
+    draw();
   }
+  light();
   const watch = new ResizeObserver(resize);
   watch.observe(canvas);
   resize();
   function dispose() {
+    cancelAnimationFrame(pending);
     watch.disconnect();
     removeRig();
     for (const resource of [metal, rubber, rope, cylinder, disc, pad, renderer]) resource.dispose();
@@ -178,62 +171,6 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
   return {
     render,
     seconds: cycleSeconds(g),
-    rotate(dx: number, dy: number) {
-      yaw -= dx * 0.014;
-      elevation = T.MathUtils.clamp(elevation + dy * 0.009, -1.25, 1.25);
-      resize();
-    },
-    focusMuscle() {
-      if (!closePoints.length) return;
-      framing = closePoints;
-      focus.copy(new T.Box3().setFromPoints(framing).getCenter(new V()));
-      const muscle = exercise.primaryMuscles[0];
-      yaw =
-        muscle === 'biceps'
-          ? 1.2
-          : muscle === 'triceps'
-            ? 2.05
-            : ['hamstrings', 'calves', 'glutes'].includes(muscle)
-              ? 2.4
-              : startingAngle;
-      elevation = startTilt;
-      zoom = 1;
-      resize();
-    },
-    view(angle: number, scale = 1, offset = 0) {
-      framing = points;
-      yaw = angle;
-      elevation = 0.08;
-      zoom = scale;
-      focus.copy(center);
-      focus.y += offset;
-      resize();
-    },
-    zoom(factor: number) {
-      zoom = T.MathUtils.clamp(
-        zoom * factor,
-        framing === points ? 0.8 : 0.25,
-        framing === points ? 6 : 3.5,
-      );
-      resize();
-    },
-    pan(dx: number, dy: number) {
-      target
-        .set(-dx, dy, 0)
-        .multiplyScalar((camera.top - camera.bottom) / canvas.clientHeight)
-        .applyQuaternion(camera.quaternion);
-      focus.add(target);
-      camera.position.add(target);
-      render();
-    },
-    reset() {
-      framing = points;
-      yaw = startingAngle;
-      elevation = startTilt;
-      zoom = 1;
-      focus.copy(center);
-      resize();
-    },
     isolate(on: boolean) {
       if (on !== isolated) {
         removeRig();

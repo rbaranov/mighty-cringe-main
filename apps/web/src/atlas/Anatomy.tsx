@@ -1,18 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Exercise } from '@mighty-cringe/contracts';
-import {
-  Expand,
-  Scan,
-  Minimize2,
-  Pause,
-  Play,
-  RotateCcw,
-  ZoomIn,
-  ZoomOut,
-  Layers2,
-  Move,
-  Orbit,
-} from 'lucide-react';
+import { Expand, Minimize2, Pause, Play, Layers2 } from 'lucide-react';
 import { tr, usePreferences } from '../lib/preferences';
 import { guide } from './guide';
 import type { scene } from './scene';
@@ -30,11 +18,9 @@ export function Anatomy({ exercise }: { exercise: Exercise }) {
     Boolean(g && !window.matchMedia('(prefers-reduced-motion: reduce)').matches),
   );
   const [wide, expand] = useState(false),
-    [pan, move] = useState(false),
     [deep, isolate] = useState(false);
   const [speed, setSpeed] = useState(1);
   const phase = useRef(0.16);
-  const drag = useRef<{ x: number; y: number; id: number } | null>(null);
   const label = (ru: string, en: string) => tr(locale, ru, en);
   useEffect(() => {
     const controller = new AbortController();
@@ -108,15 +94,18 @@ export function Anatomy({ exercise }: { exercise: Exercise }) {
       const top =
         el.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
       const player = el.querySelector<HTMLElement>('.atlas-player')?.offsetHeight ?? 60;
+      const legend = page.querySelector<HTMLElement>('.atlas-legend')?.offsetHeight ?? 0;
       el.style.setProperty(
         '--stage-room',
-        Math.floor(page.clientHeight - top - player - 10) + 'px',
+        Math.floor(page.clientHeight - top - player - legend - 20) + 'px',
       );
     };
     const observer = new ResizeObserver(fit);
     observer.observe(page);
     page
-      .querySelectorAll('.exercise-detail-title,.exercise-detail-meta,.exercise-segments')
+      .querySelectorAll(
+        '.exercise-detail-title,.exercise-detail-meta,.exercise-segments,.atlas-legend',
+      )
       .forEach((e) => observer.observe(e));
     fit();
     return () => observer.disconnect();
@@ -136,27 +125,12 @@ export function Anatomy({ exercise }: { exercise: Exercise }) {
       <div className="atlas-stage">
         <canvas
           ref={canvas}
+          tabIndex={controls ? 0 : -1}
           aria-label={label(
-            'Модель тела. Проведите пальцем для вращения.',
-            'Body model. Drag to rotate.',
+            '3D-модель. Один палец поворачивает, два меняют масштаб. Двойное касание приближает мышцу или возвращает общий вид.',
+            '3D model. Drag to rotate, pinch to zoom. Double tap to focus on a muscle or reset the view.',
           )}
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
-          }}
-          onPointerMove={(e) => {
-            const last = drag.current;
-            if (!last || last.id !== e.pointerId) return;
-            const dx = e.clientX - last.x,
-              dy = e.clientY - last.y;
-            if (pan) viewer.current?.pan(dx, dy);
-            else viewer.current?.rotate(dx, wide ? dy : 0);
-            last.x = e.clientX;
-            last.y = e.clientY;
-          }}
-          onLostPointerCapture={() => {
-            drag.current = null;
-          }}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - Enter Home"
         />
         {status === 'loading' && <span role="status">{label('Загружаем 3D', 'Loading 3D')}</span>}
         {status === 'failed' && (
@@ -168,38 +142,6 @@ export function Anatomy({ exercise }: { exercise: Exercise }) {
             <button onClick={() => retry((a) => a + 1)}>{label('Повторить', 'Retry')}</button>
           </div>
         )}
-        {controls && (
-          <div className="atlas-tools">
-            <button
-              aria-label={label('Увеличить', 'Zoom in')}
-              onClick={() => viewer.current?.zoom(1.28)}
-            >
-              <ZoomIn />
-            </button>
-            <button
-              aria-label={label('Уменьшить', 'Zoom out')}
-              onClick={() => viewer.current?.zoom(1 / 1.28)}
-            >
-              <ZoomOut />
-            </button>
-            <button
-              aria-pressed={pan}
-              aria-label={label('Перемещать вместо вращения', 'Pan instead of rotating')}
-              onClick={() => move(!pan)}
-            >
-              {pan ? <Move /> : <Orbit />}
-            </button>
-            <button
-              aria-label={label('Исходный ракурс', 'Reset view')}
-              onClick={() => {
-                move(false);
-                viewer.current?.reset();
-              }}
-            >
-              <RotateCcw />
-            </button>
-          </div>
-        )}
         {(controls || wide) && (
           <button
             className="atlas-expand"
@@ -209,18 +151,6 @@ export function Anatomy({ exercise }: { exercise: Exercise }) {
             }}
           >
             {wide ? <Minimize2 /> : <Expand />}
-          </button>
-        )}
-        {controls && wide && (
-          <button
-            className="atlas-focus"
-            onClick={() => {
-              move(false);
-              viewer.current?.focusMuscle();
-            }}
-          >
-            <Scan />
-            {label('К мышце', 'Focus muscle')}
           </button>
         )}
         {controls && (

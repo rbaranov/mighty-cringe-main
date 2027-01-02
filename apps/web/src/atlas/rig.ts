@@ -41,6 +41,10 @@ export function muscleMatches(name: string, m: Muscle, n: number) {
 }
 export type V = T.Vector3;
 export const V = T.Vector3;
+export type MuscleTarget = {
+  channel: number;
+  samples: { p: V; offset: V; b1: number; b2: number; t: number }[];
+};
 export const joints = (sign: number) => ({
   shoulder: new V(0.16 * sign, 1.39, -0.005),
   elbow: new V(0.212 * sign, 1.115, -0.008),
@@ -98,7 +102,8 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
     v = new V(),
     delta = new V(),
     tint = new T.Color();
-  const landmarks: { p: V; b1: number; b2: number; t: number }[] = [];
+  const targets = new Map<number, MuscleTarget>();
+  const triangles = Array.from({ length: shapeCount }, () => [] as number[]);
   let offset = 0,
     k = 0;
   const names = new Set<string>();
@@ -136,6 +141,11 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
         : undefined;
     const deform = group && muscleShape(group, box, sign);
     const channel = group ? slot(sign, group) : 0;
+    // Separate both sides even on a static personal exercise. Only the highlighted
+    // side of a unilateral movement can become the centre of the orbit.
+    const key = primary && slot(sign, primary);
+    if (key && !targets.has(key)) targets.set(key, { channel: key, samples: [] });
+    const target = key && targets.get(key);
     const radius = arm && box.min.y < 0.92 ? gripRadius(n, sign) : 0;
     const curl = radius ? bendHand(joints(sign).grip, radius, sign, name) : null;
     tint.set(primary ? 0xff4826 : secondary ? 0xffb839 : bone ? 0xe2e7ec : 0x91a0ae);
@@ -201,8 +211,14 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
           t = bone ? Number(!/tibia|fibula/.test(name)) : 1 - smooth(y, 0.042, 0.119);
         }
       }
-      if (sign === 1 && primary === exercise.primaryMuscles[0] && j % 24 === 0)
-        landmarks.push({ p: p.clone(), b1, b2, t });
+      if (target && j % 12 === 0)
+        target.samples.push({
+          p: p.clone(),
+          offset: new V().fromArray(offsets, index * 4),
+          b1,
+          b2,
+          t,
+        });
       bind[index * 4] = b1;
       bind[index * 4 + 1] = b2;
       weights[index * 4] = 1 - t;
@@ -210,6 +226,10 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
     }
     const src = mesh.geometry.index!;
     for (let j = 0; j < src.count; j++) idx[k++] = offset + src.getX(j);
+    if (target) {
+      const group = triangles[target.channel];
+      for (let j = k - src.count; j < k; j++) group.push(idx[j]);
+    }
     offset += a.position.count;
   }
   geometry.setIndex(new T.BufferAttribute(idx.subarray(0, k), 1));
@@ -268,6 +288,35 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
   });
   model.bind(new T.Skeleton(bones));
   model.frustumCulled = false;
+  // Reveal only the occluded surface of the tracked muscle, e.g. behind
+  // the shoulder blade or a moving weight. Share the skeleton and vertices.
+  const hiddenGeometry = new T.BufferGeometry();
+  for (const [key, attribute] of Object.entries(geometry.attributes))
+    hiddenGeometry.setAttribute(key, attribute);
+  hiddenGeometry.setIndex(triangles.flat());
+  let first = 0;
+  const ranges = triangles.map(({ length }) => {
+    first += length;
+    return { start: first - length, count: length };
+  });
+  const translucent = model.material.clone();
+  translucent.onBeforeCompile = model.material.onBeforeCompile;
+  translucent.transparent = true;
+  translucent.depthWrite = false;
+  translucent.depthFunc = T.GreaterDepth;
+  translucent.emissive.set(0x8a1f0b);
+  const hidden = new T.SkinnedMesh(hiddenGeometry, translucent);
+  hidden.bind(model.skeleton, model.bindMatrix);
+  hidden.visible = false;
+  hidden.frustumCulled = false;
+  model.add(hidden);
+  function reveal(channel: number, strength: number) {
+    hidden.visible = channel !== 0 && strength > 0;
+    if (!hidden.visible) return;
+    const { start, count } = ranges[channel];
+    hiddenGeometry.setDrawRange(start, count);
+    translucent.opacity = 0.56 * strength;
+  }
   const hands: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[] = [];
   if (!isolate)
     for (const side of [1, -1]) {
@@ -281,11 +330,11 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
       hands.push(hand);
     }
   function dispose() {
-    for (const part of [model, ...hands]) {
+    for (const part of [model, hidden, ...hands]) {
       part.geometry.dispose();
       part.material.dispose();
     }
     model.skeleton.dispose();
   }
-  return { model, bones, names, shape, dispose, landmarks };
+  return { model, bones, names, shape, dispose, reveal, targets: [...targets.values()] };
 }
