@@ -1,5 +1,7 @@
+import { equipmentName } from '../atlas/guide';
 import {
   muscleGroups,
+  globalExerciseCatalog,
   type Exercise,
   type ExercisePreferenceValue,
 } from '@mighty-cringe/contracts';
@@ -118,6 +120,7 @@ const muscleSearchTerms: Record<Muscle, readonly string[]> = {
     'inner thigh',
   ],
   calves: ['икры', 'икроножные', 'икроножная мышца', 'голень', 'calves', 'calf'],
+  rotator_cuff: ['вращательная манжета', 'ротаторы', 'ротаторная манжета', 'rotator cuff'],
   core: ['кор', 'мышцы кора', 'пресс', 'живот', 'core', 'abs', 'abdominals'],
 };
 
@@ -163,18 +166,65 @@ export function catalogDiscoveryQuery(exercises: Exercise[], query: string) {
   return catalogMatches.length === 0 ? trimmedQuery : null;
 }
 
+const atlasStandardIds = new Set(
+  globalExerciseCatalog
+    .filter((e) => Number(e.id.slice(-4)) >= 42 && Number(e.id.slice(-4)) <= 75)
+    .map((e) => e.id),
+);
+
+// A promoted personal exercise keeps its UUID for sets, preferences and plan selection.
+// This projection is never persisted or sent to the API.
+export function promotedExercises(exercises: Exercise[]) {
+  const standards = exercises.filter((e) => e.scope === 'global' && atlasStandardIds.has(e.id));
+  const byName = new Map(
+    standards.flatMap((e) =>
+      [e.nameRu, e.nameEn, ...e.aliases].map((name) => [normalize(name), e] as const),
+    ),
+  );
+  const result = new Map<string, Exercise>();
+  for (const e of exercises) {
+    if (e.scope !== 'user' || e.deletedAt) continue;
+    const ru = byName.get(normalize(e.nameRu)),
+      en = byName.get(normalize(e.nameEn));
+    if (ru && en && ru !== en) continue;
+    const match = ru ?? en;
+    if (match) result.set(e.id, match);
+  }
+  return result;
+}
+
 export function collapseExerciseCatalogDuplicates(exercises: Exercise[]) {
+  const promoted = promotedExercises(exercises);
+  const personal = new Map([...promoted].map(([id, e]) => [e.id, id]));
+
   const globalExercises = exercises.filter((exercise) => exercise.scope !== 'user');
   const globalKeys = new Set(
     globalExercises.flatMap((exercise) =>
       [exercise.nameRu, exercise.nameEn, ...exercise.aliases].map(normalize),
     ),
   );
-  return exercises.filter(
-    (exercise) =>
-      exercise.scope !== 'user' ||
-      ![exercise.nameRu, exercise.nameEn].some((name) => globalKeys.has(normalize(name))),
-  );
+  return exercises
+    .filter((e) => {
+      if (e.deletedAt) return false;
+      if (e.scope !== 'user') return !personal.has(e.id);
+      const standard = promoted.get(e.id);
+      if (standard) return personal.get(standard.id) === e.id;
+      return ![e.nameRu, e.nameEn].some((name) => globalKeys.has(normalize(name)));
+    })
+    .map((e) => {
+      const standard = promoted.get(e.id);
+      return standard
+        ? {
+            ...e,
+            primaryMuscles: standard.primaryMuscles,
+            secondaryMuscles: standard.secondaryMuscles,
+            aliases: [
+              ...new Set([...e.aliases, ...standard.aliases, standard.nameRu, standard.nameEn]),
+            ],
+            equipment: standard.equipment,
+          }
+        : e;
+    });
 }
 
 export function replacementExerciseOptions({
@@ -262,7 +312,9 @@ function exerciseSearchScore(exercise: Exercise, normalizedQuery: string) {
       textMatchScore(value, normalizedQuery, 500),
     ),
     ...exercise.aliases.map((value) => textMatchScore(value, normalizedQuery, 420)),
-    ...exercise.equipment.map((value) => textMatchScore(value, normalizedQuery, 300)),
+    ...exercise.equipment.flatMap((value) =>
+      [value, equipmentName(value, 'ru')].map((term) => textMatchScore(term, normalizedQuery, 300)),
+    ),
     ...exercise.primaryMuscles.flatMap((muscle) =>
       [muscle, ...muscleSearchTerms[muscle]].map((value) =>
         textMatchScore(value, normalizedQuery, 220),

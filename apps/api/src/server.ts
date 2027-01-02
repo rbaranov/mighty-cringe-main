@@ -29,4 +29,4 @@ const app = buildApp(repository, {
   exerciseDiscovery: exerciseDiscoveryFromEnvironment(process.env) ?? undefined,
 });
 
-await app.listen({ host: '0.0.0.0', port });
+await app.listen({ host: localDemoIdentity ? '127.0.0.1' : '0.0.0.0', port });

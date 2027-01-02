@@ -10,6 +10,19 @@ export default defineConfig({
       includeAssets: ['icon-192.png', 'icon-512.png', 'icon-1024.png', 'apple-touch-icon.png'],
       workbox: {
         importScripts: ['push-handler.js'],
+        globPatterns: ['**/*.{js,css,html,ico,svg,webp,txt}'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin && url.pathname === '/ecorche.meshopt.glb',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'anatomy-v1',
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 1 },
+            },
+          },
+        ],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
@@ -24,6 +37,7 @@ export default defineConfig({
         theme_color: '#f4e8cf',
         background_color: '#f4e8cf',
         display: 'standalone',
+        orientation: 'portrait-primary',
         start_url: '/',
         scope: '/',
         lang: 'ru',

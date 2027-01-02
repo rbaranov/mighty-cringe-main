@@ -252,6 +252,7 @@ function muscleName(muscle: Muscle, locale: 'ru' | 'en') {
     glutes: ['Ягодицы', 'Glutes'],
     adductors: ['Приводящие', 'Adductors'],
     calves: ['Икры', 'Calves'],
+    rotator_cuff: ['Вращательная манжета плеча', 'Rotator cuff'],
     core: ['Кор', 'Core'],
   };
   return labels[muscle][locale === 'en' ? 1 : 0];

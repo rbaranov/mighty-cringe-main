@@ -1,8 +1,32 @@
 import {
+  ArrowUpRight,
+  RefreshCw,
+  NotebookPen,
+  ChartNoAxesCombined,
+  BookOpen,
+  Settings2,
+  Mic,
+  Ellipsis,
+  Shuffle,
+  Play,
+  ThumbsUp,
+  ThumbsDown,
+  Search,
+  SlidersHorizontal,
+  CirclePlus,
+  Dumbbell,
+  ChevronRight,
+  Plus,
+  Check,
+} from 'lucide-react';
+import { Anatomy } from './atlas/Anatomy';
+import { guide, equipmentName } from './atlas/guide';
+import {
   type ReactNode,
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -86,6 +110,7 @@ import { fallbackCatalog, retiredGlobalExerciseIds } from './lib/fallbackCatalog
 import {
   catalogDiscoveryQuery,
   collapseExerciseCatalogDuplicates,
+  promotedExercises,
   filterExerciseCatalog,
   groupExerciseChoicesByPrimaryMuscle,
   replacementExerciseOptions,
@@ -469,6 +494,27 @@ function AuthenticatedAppContent({
   const [draftPlanNotice, setDraftPlanNotice] = useState<string | null>(null);
   const draftGenerationInFlight = useRef(false);
   const [exerciseDetailId, setExerciseDetailId] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const restoreScroll = useRef(0);
+  const liveScroll = useRef(0);
+  function openDetail(exercise: Exercise) {
+    restoreScroll.current = scroller.current?.scrollTop ?? 0;
+    liveScroll.current =
+      scroller.current?.querySelector('.workout-live .exercise-list')?.scrollTop ?? 0;
+    setExerciseDetailId(exercise.id);
+  }
+  useLayoutEffect(() => {
+    restoreScroll.current = 0;
+    liveScroll.current = 0;
+    scroller.current?.scrollTo(0, 0);
+  }, [view]);
+  useLayoutEffect(() => {
+    if (exerciseDetailId) return;
+    scroller.current?.scrollTo(0, restoreScroll.current);
+    scroller.current
+      ?.querySelector('.workout-live .exercise-list')
+      ?.scrollTo(0, liveScroll.current);
+  }, [exerciseDetailId]);
   const [exerciseEditor, setExerciseEditor] = useState<Exercise | null>(null);
   const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null);
   const [explainContext, setExplainContext] = useState<{ exercise: Exercise | null } | null>(null);
@@ -518,6 +564,7 @@ function AuthenticatedAppContent({
       ),
     [exercises],
   );
+  const promoted = useMemo(() => promotedExercises(availableExercises), [availableExercises]);
   const catalogChoices = useMemo(
     () => collapseExerciseCatalogDuplicates(availableExercises),
     [availableExercises],
@@ -1799,6 +1846,7 @@ function AuthenticatedAppContent({
     <main
       className={[
         'app-shell',
+        exerciseDetail && 'app-shell-detail',
         athlete && 'app-shell-athlete',
         `app-shell-${view}`,
         view === 'workout' &&
@@ -1861,7 +1909,7 @@ function AuthenticatedAppContent({
         </details>
       </header>
 
-      <div className="app-content">
+      <div className="app-content" ref={scroller}>
         {contextNotice && (
           <p className="connectivity-notice" role="status">
             {contextNotice}
@@ -1908,6 +1956,16 @@ function AuthenticatedAppContent({
           </p>
         ) : null}
 
+        {view === 'catalog' && (
+          <div hidden={Boolean(exerciseDetail || exerciseEditor)}>
+            <CatalogView
+              exercises={catalogChoices}
+              onOpenExercise={openDetail}
+              onTogglePreference={(id, value) => toggleExercisePreference(id, value, dataContext)}
+              preferences={preferenceByExerciseId}
+            />
+          </div>
+        )}
         {exerciseEditor ? (
           <ExerciseEditorView
             exercise={exerciseEditor}
@@ -1918,6 +1976,28 @@ function AuthenticatedAppContent({
           />
         ) : exerciseDetail ? (
           <ExerciseDetailView
+            key={exerciseDetail.id}
+            standard={promoted.get(exerciseDetail.id) ?? exerciseDetail}
+            planned={(workoutContext?.exercises ?? draftPlan ?? []).some(
+              (item) => item.exerciseId === exerciseDetail.id,
+            )}
+            onPlan={
+              exerciseDetail.deletedAt ||
+              editingWorkout ||
+              regeneratingPlan ||
+              (!workoutContext && !draftPlan)
+                ? undefined
+                : async () => {
+                    if (workoutContext)
+                      await updateWorkoutPlan(
+                        addExerciseToWorkoutPlan(workoutContext.exercises, exerciseDetail.id),
+                      );
+                    else
+                      await updateDraftPlan(
+                        addExerciseToWorkoutPlan(draftPlan ?? [], exerciseDetail.id),
+                      );
+                  }
+            }
             activeWorkout={workoutContext}
             exercise={exerciseDetail}
             preference={preferenceByExerciseId.get(exerciseDetail.id) ?? null}
@@ -1982,7 +2062,7 @@ function AuthenticatedAppContent({
                 activeWorkout={workoutContext}
                 autoFinishedWorkout={autoFinishedWorkout}
                 catalog={exercises}
-                draftPlan={draftPlan ?? []}
+                draftPlan={draftPlan}
                 draftPlanNotice={draftPlanNotice}
                 regeneratingPlan={regeneratingPlan}
                 canRegeneratePlan={draftPlan !== null && catalogChoices.length > 0}
@@ -2012,7 +2092,7 @@ function AuthenticatedAppContent({
                     : void moveDraftExercise(itemId, direction)
                 }
                 onMoveSet={moveSet}
-                onOpenExercise={(exercise) => setExerciseDetailId(exercise.id)}
+                onOpenExercise={openDetail}
                 onRemoveExercise={(itemId, hasLoggedSets) =>
                   workoutContext
                     ? requestRemoveExercise(itemId, hasLoggedSets)
@@ -2040,14 +2120,6 @@ function AuthenticatedAppContent({
                 onDismissRecovery={() => setRecoveredWorkoutId(null)}
                 recovered={activeWorkout?.id === recoveredWorkoutId}
                 sets={sets}
-              />
-            )}
-            {view === 'catalog' && (
-              <CatalogView
-                exercises={catalogChoices}
-                onOpenExercise={(exercise) => setExerciseDetailId(exercise.id)}
-                onTogglePreference={(id, value) => toggleExercisePreference(id, value, dataContext)}
-                preferences={preferenceByExerciseId}
               />
             )}
             {view === 'progress' && (
@@ -2229,7 +2301,13 @@ function AuthenticatedAppContent({
       {explainContext && (
         <ExplainSheet
           activeWorkout={workoutContext}
-          catalog={availableExercises}
+          catalog={catalogChoices.concat(
+            availableExercises.filter(
+              (e) =>
+                workoutContext?.exercises.some((item) => item.exerciseId === e.id) &&
+                !catalogChoices.some((choice) => choice.id === e.id),
+            ),
+          )}
           onApplyCommand={executeWorkoutCommand}
           onClose={() => setExplainContext(null)}
           onSave={saveNaturalSet}
@@ -2403,7 +2481,7 @@ function WorkoutView({
   activeWorkout: LocalWorkout | undefined;
   autoFinishedWorkout: LocalWorkout | undefined;
   catalog: Exercise[];
-  draftPlan: WorkoutExercise[];
+  draftPlan: WorkoutExercise[] | null;
   draftPlanNotice: string | null;
   regeneratingPlan: boolean;
   canRegeneratePlan: boolean;
@@ -2465,7 +2543,7 @@ function WorkoutView({
     const autoFinishedSetCount = autoFinishedWorkout
       ? sets.filter((set) => set.workoutId === autoFinishedWorkout.id && !set.deleted).length
       : 0;
-    const plan = [...draftPlan]
+    const plan = [...(draftPlan ?? [])]
       .sort((left, right) => left.position - right.position)
       .flatMap((item) => {
         const exercise = catalog.find((candidate) => candidate.id === item.exerciseId);
@@ -2498,10 +2576,13 @@ function WorkoutView({
             onClick={() => onOpenExercise(exercise)}
             type="button"
           >
+            <MuscleThumb exercise={exercise} />
             <strong>{exerciseName(exercise, locale)}</strong>
             <span className="exercise-card-meta">
               <small>{muscleLabel(exercise.primaryMuscles[0], locale)}</small>
-              <Tag tag={exercise.tag} />
+              {exercise.equipment.length > 0 && (
+                <small>{equipmentName(exercise.equipment[0], locale)}</small>
+              )}
               {item.supersetGroup !== null && (
                 <span className="superset-label">
                   {workoutGroupLabel(displayGroupSizes.get(item.supersetGroup) ?? 2, locale)}{' '}
@@ -2516,14 +2597,14 @@ function WorkoutView({
             onClick={() => setOptionsItemId(item.id)}
             type="button"
           >
-            •••
+            <Ellipsis size={20} />
           </button>
         </div>
         <PreviousExerciseResult exerciseId={exercise.id} sets={sets} workouts={workouts} />
       </article>
     );
     return (
-      <section className="screen">
+      <section className="screen day-plan">
         {autoFinishedWorkout && (
           <AutoFinishNotice
             onContinue={onResumeAutoFinished}
@@ -2533,65 +2614,45 @@ function WorkoutView({
             workout={autoFinishedWorkout}
           />
         )}
-        {latestCompletedWorkout && (
-          <button
-            className="latest-workout-result"
-            type="button"
-            onClick={() => onShowWorkoutResult(latestCompletedWorkout)}
-          >
-            <span>{tr(locale, 'Итог последней тренировки', 'Latest workout result')}</span>
-            <small>
-              {new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
-                day: 'numeric',
-                month: 'short',
-              }).format(new Date(latestCompletedWorkout.startedAt))}
-            </small>
-            <span aria-hidden="true">→</span>
-          </button>
-        )}
-        <FavoriteWorkoutsSection
-          exercises={catalog}
-          onRemove={onRemoveFavorite}
-          onRename={onRenameFavorite}
-          onRepeat={onRepeatFavorite}
-          workouts={favoriteWorkouts}
-        />
         <div className="workout-plan-heading">
           <h1>{tr(locale, 'План на сегодня', "Today's plan")}</h1>
-          <p>{formatExerciseCount(plan.length, locale)}</p>
+          <p role="status">
+            {draftPlan === null
+              ? tr(locale, 'Загружаем план…', 'Loading plan…')
+              : formatExerciseCount(plan.length, locale)}
+          </p>
         </div>
-        <p className="intro workout-plan-intro">
-          {tr(
-            locale,
-            'Учитываем частые упражнения, отметки «нравится» и избранные тренировки.',
-            'Based on your frequent exercises, likes and favorite workouts.',
-          )}
-        </p>
-        <button
-          className="button ghost workout-plan-regenerate"
-          disabled={!canRegeneratePlan || regeneratingPlan}
-          onClick={() => {
-            setOptionsItemId(null);
-            onRegeneratePlan();
-          }}
-          type="button"
-        >
-          <span aria-hidden="true">↻</span>{' '}
-          {regeneratingPlan
-            ? tr(locale, 'Подбираем…', 'Choosing…')
-            : tr(locale, 'Другой вариант', 'Another option')}
-        </button>
-        <p className="workout-plan-notice" role="status">
-          {draftPlanNotice}
-        </p>
-        <button
-          className="button primary action workout-plan-start"
-          disabled={regeneratingPlan}
-          onClick={onStart}
-          type="button"
-        >
-          {tr(locale, 'Начать тренировку', 'Start workout')}
-        </button>
+        <div className="day-actions">
+          <button
+            className="button ghost workout-plan-regenerate"
+            disabled={!canRegeneratePlan || regeneratingPlan}
+            onClick={() => {
+              setOptionsItemId(null);
+              onRegeneratePlan();
+            }}
+            type="button"
+          >
+            <Shuffle size={17} />
+            {regeneratingPlan
+              ? tr(locale, 'Подбираем…', 'Choosing…')
+              : tr(locale, 'Другой вариант', 'Another option')}
+          </button>
+
+          <button
+            className="button primary action workout-plan-start"
+            disabled={regeneratingPlan || draftPlan === null}
+            onClick={onStart}
+            type="button"
+          >
+            <Play size={16} fill="currentColor" />
+            {tr(locale, 'Начать тренировку', 'Start workout')}
+          </button>
+        </div>
+        {draftPlanNotice && (
+          <p className="workout-plan-notice" role="status">
+            {draftPlanNotice}
+          </p>
+        )}
         <div className="exercise-list draft-plan-list">
           {displayGroups.map((group) => {
             if (group.supersetGroup === null) return renderDraftEntry(group.entries[0]);
@@ -2605,22 +2666,50 @@ function WorkoutView({
               </section>
             );
           })}
-          {!plan.length && (
+          {draftPlan !== null && !plan.length && (
             <div className="empty-plan">
               <strong>{tr(locale, 'План пока пуст', 'The plan is empty')}</strong>
               <span>
                 {tr(
                   locale,
-                  'Добавь упражнения перед началом — таймер ещё не идёт.',
-                  'Add exercises before starting — the timer is not running yet.',
+                  'Добавь упражнения перед началом тренировки.',
+                  'Add exercises before starting the workout.',
                 )}
               </span>
             </div>
           )}
-          <button className="button ghost full add-exercise" onClick={onAddExercise} type="button">
-            ＋ {tr(locale, 'Добавить упражнение', 'Add exercise')}
+          <button
+            className="button ghost full add-exercise"
+            disabled={draftPlan === null}
+            onClick={onAddExercise}
+            type="button"
+          >
+            <CirclePlus size={19} /> {tr(locale, 'Добавить упражнение', 'Add exercise')}
           </button>
         </div>
+        {latestCompletedWorkout && (
+          <button
+            className="latest-workout-result"
+            type="button"
+            onClick={() => onShowWorkoutResult(latestCompletedWorkout)}
+          >
+            <span>{tr(locale, 'Итог последней тренировки', 'Latest workout result')}</span>
+            <small>
+              {new Intl.DateTimeFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
+                day: 'numeric',
+                month: 'short',
+              }).format(new Date(latestCompletedWorkout.startedAt))}
+            </small>
+            <ChevronRight size={17} aria-hidden="true" />
+          </button>
+        )}
+        <FavoriteWorkoutsSection
+          exercises={catalog}
+          onRemove={onRemoveFavorite}
+          onRename={onRenameFavorite}
+          onRepeat={onRepeatFavorite}
+          workouts={favoriteWorkouts}
+        />
         <ExerciseOptionsSheet
           exercise={optionsSelection?.exercise ?? null}
           hasLoggedSets={false}
@@ -2726,10 +2815,10 @@ function WorkoutView({
               onPointerDown={(event) => event.stopPropagation()}
               type="button"
             >
-              •••
+              <Ellipsis size={20} />
             </button>
             <button className="add-set" onClick={() => onAddSet(exercise)} type="button">
-              ＋ {tr(locale, 'Подход', 'Set')}
+              <Plus size={17} /> {tr(locale, 'Подход', 'Set')}
             </button>
           </div>
         </div>
@@ -2750,7 +2839,7 @@ function WorkoutView({
                 type="button"
               >
                 {setIndex + 1}. {formatWeight(set.weightKg, locale, unitSystem)} × {set.reps}
-                {set.rir === null ? '' : ` · R${set.rir}`}
+                {set.rir === null ? '' : ` / R${set.rir}`}
               </button>
             ))}
           </div>
@@ -2909,7 +2998,7 @@ function WorkoutView({
             type="button"
           >
             <span aria-hidden="true" className="workout-list-action-icon">
-              ✎
+              <NotebookPen size={16} />
             </span>
             <span>
               {editingHistory
@@ -3114,6 +3203,9 @@ function ExerciseOptionsSheet({
 }
 
 function ExerciseDetailView({
+  standard,
+  planned,
+  onPlan,
   exercise,
   activeWorkout,
   sets,
@@ -3130,6 +3222,9 @@ function ExerciseDetailView({
   onTogglePreference,
   preference,
 }: {
+  standard: Exercise;
+  planned: boolean;
+  onPlan?: () => Promise<void>;
   exercise: Exercise;
   activeWorkout: LocalWorkout | undefined;
   sets: LocalSet[];
@@ -3147,6 +3242,10 @@ function ExerciseDetailView({
   preference: ExercisePreferenceValue | null;
 }) {
   const { locale, unitSystem } = usePreferences();
+  const [pending, savePlan] = useState(false);
+  const [planError, setPlanError] = useState(false);
+  const [section, setSection] = useState<'technique' | 'log'>('technique');
+  const instructions = guide(standard);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [enriching, setEnriching] = useState(false);
   useEffect(() => {
@@ -3176,7 +3275,7 @@ function ExerciseDetailView({
   const canAddSet = Boolean(
     activeWorkout?.exercises.some((item) => item.exerciseId === exercise.id),
   );
-  const primaryVideo = exercise.videos?.[0] ?? null;
+  const primaryVideo = exercise.videos?.[0] ?? standard.videos?.[0] ?? null;
   const alternativeVideos = exercise.videos?.slice(1) ?? [];
   const primaryVideoId = primaryVideo ? youtubeVideoId(primaryVideo.url) : null;
   const fallbackVideoUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(
@@ -3185,269 +3284,373 @@ function ExerciseDetailView({
 
   return (
     <section className="screen screen-nested exercise-detail-screen">
-      <ScreenNavigation
-        backLabel={backLabel}
-        onBack={onBack}
-        title={tr(locale, 'Упражнение', 'Exercise')}
-      />
+      <ScreenNavigation backLabel={backLabel} onBack={onBack} title={backLabel} />
       <div className="exercise-detail-title">
-        <div>
-          <h1>{exerciseName(exercise, locale)}</h1>
-        </div>
-        <Tag tag={exercise.tag} />
+        <h1>{exerciseName(exercise, locale)}</h1>
+        <ExercisePreferenceControls compact onToggle={onTogglePreference} value={preference} />
       </div>
       <div className="exercise-detail-meta">
+        <Tag tag={exercise.tag} />
+        <Dumbbell size={16} />
         <span>
-          {exercise.primaryMuscles.map((muscle) => muscleLabel(muscle, locale)).join(', ')}
+          {standard.equipment.map((e) => equipmentName(e, locale)).join(', ') ||
+            (instructions
+              ? tr(locale, 'Свой вес', 'Bodyweight')
+              : tr(locale, 'Инвентарь не указан', 'Equipment not specified'))}
         </span>
-        <span>{exercise.equipment.join(', ')}</span>
       </div>
-      <ExercisePreferenceControls
-        className="exercise-detail-preferences"
-        onToggle={onTogglePreference}
-        value={preference}
-      />
-      {exercise.scope === 'user' && (
-        <div className="personal-exercise-actions">
-          {exercise.deletedAt ? (
-            <span>
-              {tr(locale, 'Удалено из личного каталога', 'Removed from personal catalog')}
-            </span>
-          ) : (
-            <>
-              <button
-                className="button primary small"
-                onClick={() => setEnriching((value) => !value)}
-                type="button"
-              >
-                {tr(
-                  locale,
-                  'Найти и заполнить информацией из интернета',
-                  'Find and fill details from the internet',
-                )}
-              </button>
-              <button
-                className="button ghost small"
-                onClick={() => onEditExercise(exercise)}
-                type="button"
-              >
-                {tr(locale, 'Исправить данные', 'Edit details')}
-              </button>
-              <button
-                className="button danger small"
-                onClick={() => onDeleteExercise(exercise)}
-                type="button"
-              >
-                {tr(locale, 'Удалить из каталога', 'Remove from catalog')}
-              </button>
-            </>
-          )}
-        </div>
-      )}
-      {enriching && exercise.scope === 'user' && !exercise.deletedAt && (
-        <ExerciseEnrichmentPanel exercise={exercise} onClose={() => setEnriching(false)} />
-      )}
-
-      {canAddSet && (
-        <div
-          aria-label={tr(locale, 'Действия в текущей тренировке', 'Current workout actions')}
-          className="exercise-detail-actions"
-          role="group"
+      <div className="exercise-segments">
+        <button aria-pressed={section === 'technique'} onClick={() => setSection('technique')}>
+          {tr(locale, 'Техника', 'Technique')}
+        </button>
+        <button
+          aria-pressed={section === 'log'}
+          onClick={() => {
+            setSection('log');
+            setVideoPlaying(false);
+          }}
         >
-          <span className="exercise-detail-actions-label">
-            {tr(locale, 'В текущей тренировке', 'In this workout')}
+          {tr(locale, 'Подходы', 'Sets')}
+          {currentSets.length ? ' (' + currentSets.length + ')' : ''}
+        </button>
+      </div>
+      {section === 'technique' && (
+        <>
+          <Anatomy exercise={standard} />
+          <div className="atlas-legend">
+            {([standard.primaryMuscles, standard.secondaryMuscles] as const).map(
+              (list, index) =>
+                list.length > 0 && (
+                  <div key={index}>
+                    <span>
+                      {index
+                        ? tr(locale, 'Помогают', 'Secondary')
+                        : tr(locale, 'Основные', 'Primary')}
+                    </span>
+                    <strong>
+                      {list
+                        .map((m) =>
+                          m === 'rotator_cuff' && instructions
+                            ? instructions.n === 42
+                              ? tr(locale, 'Подлопаточная', 'Subscapularis')
+                              : tr(
+                                  locale,
+                                  'Подостная и малая круглая',
+                                  'Infraspinatus and teres minor',
+                                )
+                            : muscleLabel(m, locale),
+                        )
+                        .join(', ')}
+                    </strong>
+                  </div>
+                ),
+            )}
+          </div>
+          {instructions && (
+            <p className="technique-cue">{instructions.cue[locale === 'en' ? 1 : 0]}</p>
+          )}
+          <a className="atlas-credits" href="/anatomy.txt" target="_blank" rel="noreferrer">
+            Écorché / BodyParts3D / Z-Anatomy, CC BY-SA 4.0
+          </a>
+        </>
+      )}
+      <div className="detail-dock">
+        {canAddSet && (
+          <div
+            aria-label={tr(locale, 'Действия в текущей тренировке', 'Current workout actions')}
+            className="exercise-detail-actions"
+            role="group"
+          >
+            <button className="button ghost" onClick={onReplaceExercise} type="button">
+              <RefreshCw size={17} aria-hidden="true" />
+              {tr(locale, 'Заменить', 'Replace')}
+            </button>
+            <button className="button primary" onClick={() => onAddSet(exercise)} type="button">
+              <Plus size={19} aria-hidden="true" />
+              {tr(locale, 'Подход', 'Set')}
+            </button>
+          </div>
+        )}
+
+        {!canAddSet && onPlan && (
+          <button
+            type="button"
+            className="button primary full"
+            disabled={pending || planned}
+            onClick={async () => {
+              savePlan(true);
+              setPlanError(false);
+              try {
+                await onPlan();
+              } catch {
+                setPlanError(true);
+              } finally {
+                savePlan(false);
+              }
+            }}
+          >
+            {planned ? (
+              <>
+                <Check size={18} />
+                {tr(locale, 'В плане', 'In plan')}
+              </>
+            ) : (
+              <>
+                <Plus size={19} />
+                {activeWorkout
+                  ? tr(locale, 'Добавить в тренировку', 'Add to workout')
+                  : tr(locale, 'Добавить в план', 'Add to plan')}
+              </>
+            )}
+          </button>
+        )}
+        {planError && (
+          <span role="alert">
+            {tr(locale, 'Не удалось добавить упражнение', 'Could not add exercise')}
           </span>
-          <button className="button ghost" onClick={onReplaceExercise} type="button">
-            ↻ {tr(locale, 'Заменить', 'Replace')}
-          </button>
-          <button className="button primary" onClick={() => onAddSet(exercise)} type="button">
-            ＋ {tr(locale, 'Подход', 'Set')}
-          </button>
-        </div>
+        )}
+      </div>
+      {section === 'log' && canAddSet && (
+        <section className="exercise-detail-section exercise-current-sets">
+          <div className="section-head">
+            <h2>{tr(locale, 'Подходы сегодня', "Today's sets")}</h2>
+          </div>
+          {currentSets.length ? (
+            <div className="detail-set-list">
+              {currentSets.map((set, index) => (
+                <article className="detail-set" key={set.id}>
+                  <button onClick={() => onEditSet(exercise, set)} type="button">
+                    <strong>
+                      {index + 1}. {formatWeight(set.weightKg, locale, unitSystem)} × {set.reps}
+                      {set.rir === null ? '' : `, RIR ${set.rir}`}
+                    </strong>
+                    <small>
+                      {set.comment || tr(locale, 'Без комментария', 'No comment')}
+                      {setEntrySourceSuffix(set.entrySource, locale)}
+                    </small>
+                  </button>
+                  <div className="set-controls">
+                    <button
+                      aria-label={tr(locale, 'Переместить подход вверх', 'Move set up')}
+                      disabled={index === 0}
+                      onClick={() => onMoveSet(set, -1)}
+                      type="button"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      aria-label={tr(locale, 'Переместить подход вниз', 'Move set down')}
+                      disabled={index === currentSets.length - 1}
+                      onClick={() => onMoveSet(set, 1)}
+                      type="button"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      aria-label={tr(locale, 'Удалить подход', 'Delete set')}
+                      className="danger-text"
+                      onClick={() => onDeleteSet(set)}
+                      type="button"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="detail-empty">
+              {tr(locale, 'В этой тренировке подходов ещё нет.', 'No sets in this workout yet.')}
+            </p>
+          )}
+        </section>
       )}
 
-      <section className="exercise-detail-section exercise-current-sets">
-        <div className="section-head">
-          <h2>{tr(locale, 'Подходы сегодня', "Today's sets")}</h2>
-        </div>
-        {currentSets.length ? (
-          <div className="detail-set-list">
-            {currentSets.map((set, index) => (
-              <article className="detail-set" key={set.id}>
-                <button onClick={() => onEditSet(exercise, set)} type="button">
-                  <strong>
-                    {index + 1}. {formatWeight(set.weightKg, locale, unitSystem)} × {set.reps}
-                    {set.rir === null ? '' : ` · RIR ${set.rir}`}
-                  </strong>
-                  <small>
-                    {set.comment || tr(locale, 'Без комментария', 'No comment')}
-                    {setEntrySourceSuffix(set.entrySource, locale)}
-                  </small>
-                </button>
-                <div className="set-controls">
-                  <button
-                    aria-label={tr(locale, 'Переместить подход вверх', 'Move set up')}
-                    disabled={index === 0}
-                    onClick={() => onMoveSet(set, -1)}
-                    type="button"
-                  >
-                    ↑
-                  </button>
-                  <button
-                    aria-label={tr(locale, 'Переместить подход вниз', 'Move set down')}
-                    disabled={index === currentSets.length - 1}
-                    onClick={() => onMoveSet(set, 1)}
-                    type="button"
-                  >
-                    ↓
-                  </button>
-                  <button
-                    aria-label={tr(locale, 'Удалить подход', 'Delete set')}
-                    className="danger-text"
-                    onClick={() => onDeleteSet(set)}
-                    type="button"
-                  >
-                    ×
-                  </button>
-                </div>
-              </article>
-            ))}
+      {section === 'technique' && (
+        <section className="exercise-detail-section technique-section">
+          <div className="section-head">
+            <h2>{tr(locale, 'Видео с техникой', 'Technique video')}</h2>
           </div>
-        ) : (
-          <p className="detail-empty">
-            {tr(locale, 'В этой тренировке подходов ещё нет.', 'No sets in this workout yet.')}
-          </p>
-        )}
-      </section>
-
-      <section className="exercise-detail-section technique-section">
-        <div className="section-head">
-          <h2>{tr(locale, 'Видео с техникой', 'Technique video')}</h2>
-          {primaryVideo && <span>{tr(locale, 'основное видео', 'main video')}</span>}
-        </div>
-        {exercise.notes && <p>{exercise.notes}</p>}
-        {primaryVideo ? (
-          <>
-            {primaryVideoId && videoPlaying ? (
-              <div className="technique-player">
-                <iframe
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                  src={`https://www.youtube-nocookie.com/embed/${primaryVideoId}?autoplay=1&rel=0`}
-                  title={primaryVideo.title}
-                />
-              </div>
-            ) : primaryVideoId ? (
-              <button
-                aria-label={tr(
-                  locale,
-                  `Запустить видео: ${primaryVideo.title}`,
-                  `Play video: ${primaryVideo.title}`,
-                )}
-                className="technique-preview"
-                onClick={() => setVideoPlaying(true)}
-                type="button"
-              >
-                <img
-                  alt={tr(
+          {exercise.notes && <p>{exercise.notes}</p>}
+          {primaryVideo ? (
+            <>
+              {primaryVideoId && videoPlaying ? (
+                <div className="technique-player">
+                  <iframe
+                    scrolling="no"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    src={`https://www.youtube-nocookie.com/embed/${primaryVideoId}?autoplay=1&rel=0`}
+                    title={primaryVideo.title}
+                  />
+                </div>
+              ) : primaryVideoId ? (
+                <button
+                  aria-label={tr(
                     locale,
-                    `Превью видео: ${primaryVideo.title}`,
-                    `Video preview: ${primaryVideo.title}`,
+                    `Запустить видео: ${primaryVideo.title}`,
+                    `Play video: ${primaryVideo.title}`,
                   )}
-                  loading="lazy"
-                  src={`https://i.ytimg.com/vi/${primaryVideoId}/hqdefault.jpg`}
-                />
-                <span className="technique-play" aria-hidden="true">
-                  ▶
-                </span>
-                <strong>{primaryVideo.title}</strong>
-              </button>
-            ) : (
-              <a
-                className="technique-preview"
-                href={primaryVideo.url}
-                rel="noreferrer"
-                target="_blank"
-              >
-                <span className="technique-preview-art" aria-hidden="true">
-                  {exerciseName(exercise, locale).slice(0, 1)}
-                </span>
-                <span className="technique-play" aria-hidden="true">
-                  ↗
-                </span>
-                <strong>{primaryVideo.title}</strong>
-              </a>
-            )}
-            <div className="technique-video-actions">
-              <a href={primaryVideo.url} rel="noreferrer" target="_blank">
-                <span aria-hidden="true">↗</span>
-                {tr(locale, 'Открыть видео', 'Open video')}
-              </a>
-              <a href={fallbackVideoUrl} rel="noreferrer" target="_blank">
-                <span aria-hidden="true">⌕</span>
-                {tr(locale, 'Найти другие', 'Find others')}
-              </a>
+                  className="technique-preview"
+                  onClick={() => setVideoPlaying(true)}
+                  type="button"
+                >
+                  <img
+                    key={primaryVideoId}
+                    alt=""
+                    onError={(e) => {
+                      e.currentTarget.hidden = true;
+                    }}
+                    loading="lazy"
+                    src={`https://i.ytimg.com/vi/${primaryVideoId}/hqdefault.jpg`}
+                  />
+                  <span className="technique-play" aria-hidden="true">
+                    <Play size={24} fill="currentColor" />
+                  </span>
+                  <strong>{primaryVideo.title}</strong>
+                </button>
+              ) : (
+                <a
+                  className="technique-preview"
+                  href={primaryVideo.url}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <span className="technique-preview-art" aria-hidden="true">
+                    {exerciseName(exercise, locale).slice(0, 1)}
+                  </span>
+                  <span className="technique-play" aria-hidden="true">
+                    <ArrowUpRight size={26} />
+                  </span>
+                  <strong>{primaryVideo.title}</strong>
+                </a>
+              )}
+              <div className="technique-video-actions">
+                <a
+                  className="button primary"
+                  href={primaryVideo.url}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <ArrowUpRight size={17} aria-hidden="true" />
+                  {tr(locale, 'Открыть видео', 'Open video')}
+                </a>
+                <a
+                  className="button ghost"
+                  href={fallbackVideoUrl}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <Search size={17} aria-hidden="true" />
+                  {tr(locale, 'Найти другие', 'Find others')}
+                </a>
+              </div>
+            </>
+          ) : (
+            <a
+              className="button ghost video-search"
+              href={fallbackVideoUrl}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <Search size={17} />
+              {tr(locale, 'Найти видео на YouTube', 'Find a video on YouTube')}
+            </a>
+          )}
+          {alternativeVideos.length > 0 && (
+            <div className="technique-links">
+              {alternativeVideos.map((video) => (
+                <a
+                  className="button ghost"
+                  href={video.url}
+                  key={video.url}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <Play size={17} aria-hidden="true" />
+                  {video.title}
+                </a>
+              ))}
             </div>
-          </>
-        ) : (
-          <a
-            className="technique-preview technique-preview-fallback"
-            href={fallbackVideoUrl}
-            rel="noreferrer"
-            target="_blank"
-          >
-            <span className="technique-preview-art" aria-hidden="true">
-              {exerciseName(exercise, locale).slice(0, 1)}
-            </span>
-            <span className="technique-play" aria-hidden="true">
-              ▶
-            </span>
-            <strong>{tr(locale, 'Видео ещё не закреплено', 'No featured video yet')}</strong>
-            <small>{tr(locale, 'Подобрать на YouTube', 'Browse YouTube')}</small>
-          </a>
-        )}
-        {alternativeVideos.length > 0 && (
-          <div className="technique-links">
-            {alternativeVideos.map((video) => (
-              <a href={video.url} key={video.url} rel="noreferrer" target="_blank">
-                <span aria-hidden="true">▶</span>
-                {video.title}
-              </a>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="exercise-detail-section exercise-history">
-        <h2>{tr(locale, 'Предыдущие результаты', 'Previous results')}</h2>
-        {previous.length ? (
-          <div className="previous-workouts">
-            {previous.map(({ workout, sets: workoutSets }) => (
-              <article key={workout.id}>
-                <time dateTime={workout.startedAt}>
-                  {new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'ru-RU', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric',
-                  }).format(new Date(workout.startedAt))}
-                </time>
-                <div>
-                  {workoutSets.map((set) => (
-                    <span key={set.id}>
-                      {formatWeight(set.weightKg, locale, unitSystem)} × {set.reps}
-                      {set.rir === null ? '' : ` · R${set.rir}`}
-                    </span>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="detail-empty">
-            {tr(locale, 'Предыдущих подходов пока нет.', 'No previous sets yet.')}
-          </p>
-        )}
-      </section>
+          )}
+        </section>
+      )}
+      {section === 'technique' && (
+        <>
+          {exercise.scope === 'user' && (
+            <div className="personal-exercise-actions">
+              {exercise.deletedAt ? (
+                <span>
+                  {tr(locale, 'Удалено из личного каталога', 'Removed from personal catalog')}
+                </span>
+              ) : (
+                <>
+                  <button
+                    className="button primary small"
+                    onClick={() => setEnriching((value) => !value)}
+                    type="button"
+                  >
+                    {tr(
+                      locale,
+                      'Найти и заполнить информацией из интернета',
+                      'Find and fill details from the internet',
+                    )}
+                  </button>
+                  <button
+                    className="button ghost small"
+                    onClick={() => onEditExercise(exercise)}
+                    type="button"
+                  >
+                    {tr(locale, 'Исправить данные', 'Edit details')}
+                  </button>
+                  <button
+                    className="button danger small"
+                    onClick={() => onDeleteExercise(exercise)}
+                    type="button"
+                  >
+                    {tr(locale, 'Удалить из каталога', 'Remove from catalog')}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {enriching && exercise.scope === 'user' && !exercise.deletedAt && (
+            <ExerciseEnrichmentPanel exercise={exercise} onClose={() => setEnriching(false)} />
+          )}
+        </>
+      )}
+      {section === 'log' && (
+        <section className="exercise-detail-section exercise-history">
+          <h2>{tr(locale, 'Предыдущие результаты', 'Previous results')}</h2>
+          {previous.length ? (
+            <div className="previous-workouts">
+              {previous.map(({ workout, sets: workoutSets }) => (
+                <article key={workout.id}>
+                  <time dateTime={workout.startedAt}>
+                    {new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'ru-RU', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    }).format(new Date(workout.startedAt))}
+                  </time>
+                  <div>
+                    {workoutSets.map((set) => (
+                      <span key={set.id}>
+                        {formatWeight(set.weightKg, locale, unitSystem)} × {set.reps}
+                        {set.rir === null ? '' : ` / R${set.rir}`}
+                      </span>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="detail-empty">
+              {tr(locale, 'Предыдущих подходов пока нет.', 'No previous sets yet.')}
+            </p>
+          )}
+        </section>
+      )}
     </section>
   );
 }
@@ -3467,6 +3670,8 @@ function CatalogView({
   const { locale } = usePreferences();
   const [showAddOptions, setShowAddOptions] = useState(false);
   const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState(false);
+  const [gear, setGear] = useState('');
   const [selectedMuscle, setSelectedMuscle] = useState<Exercise['primaryMuscles'][number] | 'all'>(
     'all',
   );
@@ -3475,7 +3680,9 @@ function CatalogView({
     ExercisePreferenceValue | 'unmarked' | 'all'
   >('all');
   const filteredExercises = filterExerciseCatalog(
-    exercises,
+    exercises.filter(
+      (e) => !gear || (gear === 'none' ? e.equipment.length === 0 : e.equipment.includes(gear)),
+    ),
     {
       query,
       muscle: selectedMuscle,
@@ -3486,6 +3693,7 @@ function CatalogView({
   );
   const unresolvedCatalogQuery = catalogDiscoveryQuery(exercises, query);
   const hasFilters =
+    Boolean(gear) ||
     query.trim() !== '' ||
     selectedMuscle !== 'all' ||
     selectedTag !== 'all' ||
@@ -3512,11 +3720,18 @@ function CatalogView({
     .join(', ');
 
   return (
-    <section className="screen">
-      <p className="eyebrow">{tr(locale, 'Общий + личный', 'Shared + personal')}</p>
-      <h1>{tr(locale, 'Каталог упражнений', 'Exercise catalog')}</h1>
+    <section className="screen library">
+      <div className="library-title">
+        <h1>{tr(locale, 'Упражнения', 'Exercises')}</h1>
+        <button type="button" aria-expanded={filters} onClick={() => setFilters(!filters)}>
+          <SlidersHorizontal size={17} />
+          {tr(locale, 'Фильтры', 'Filters')}
+          {(gear || selectedPreference !== 'all' || selectedTag !== 'all') && ' (✓)'}
+        </button>
+      </div>
       <div className="catalog-filters">
-        <label>
+        <label className="library-search">
+          <Search size={19} />
           <span>
             {tr(locale, 'Название, синоним или группа мышц', 'Name, alias, or muscle group')}
           </span>
@@ -3525,7 +3740,7 @@ function CatalogView({
               setQuery(event.target.value);
               setShowAddOptions(false);
             }}
-            placeholder={tr(locale, 'Например: задняя дельта', 'For example: rear delt')}
+            placeholder={tr(locale, 'Название, мышца, инвентарь', 'Name, muscle, equipment')}
             type="search"
             value={query}
           />
@@ -3550,44 +3765,57 @@ function CatalogView({
               onPress={() => setShowAddOptions(true)}
               type="button"
             >
-              {tr(
-                locale,
-                'Не то упражнение? Создать новое или найти в интернете',
-                'Not the right exercise? Create a new one or search online',
-              )}
+              {tr(locale, 'Добавить своё упражнение', 'Add a personal exercise')}
             </KeyboardSafeButton>
           )}
-        <div
-          aria-label={tr(locale, 'Личное отношение', 'Personal preference')}
-          className="catalog-filter-chips"
-        >
-          {(['all', 'like', 'dislike', 'unmarked'] as const).map((value) => (
-            <CatalogFilterChip
-              active={selectedPreference === value}
-              key={value}
-              label={preferenceFilterLabel(value, locale)}
-              onClick={() => setSelectedPreference(value)}
-            />
-          ))}
-        </div>
-        <div
-          aria-label={tr(locale, 'Характер упражнения', 'Exercise tag')}
-          className="catalog-filter-chips"
-        >
-          <CatalogFilterChip
-            active={selectedTag === 'all'}
-            label={tr(locale, 'Любой характер', 'Any tag')}
-            onClick={() => setSelectedTag('all')}
-          />
-          {exerciseTags.map((tag) => (
-            <CatalogFilterChip
-              active={selectedTag === tag}
-              key={tag}
-              label={tag === 'mighty' ? '⚡ Mighty' : tag === 'cringe' ? '😬 Cringe' : '• Normal'}
-              onClick={() => setSelectedTag(tag)}
-            />
-          ))}
-        </div>
+        {filters && (
+          <div className="advanced-filters">
+            <select
+              aria-label={tr(locale, 'Инвентарь', 'Equipment')}
+              value={gear}
+              onChange={(event) => setGear(event.currentTarget.value)}
+            >
+              <option value="">{tr(locale, 'Любой инвентарь', 'All equipment')}</option>
+              <option value="none">{tr(locale, 'Без инвентаря', 'Bodyweight')}</option>
+              {[...new Set(exercises.flatMap((e) => e.equipment))].sort().map((x) => (
+                <option key={x} value={x}>
+                  {equipmentName(x, locale)}
+                </option>
+              ))}
+            </select>
+            <div
+              aria-label={tr(locale, 'Личное отношение', 'Personal preference')}
+              className="catalog-filter-chips"
+            >
+              {(['all', 'like', 'dislike', 'unmarked'] as const).map((value) => (
+                <CatalogFilterChip
+                  active={selectedPreference === value}
+                  key={value}
+                  label={preferenceFilterLabel(value, locale)}
+                  onClick={() => setSelectedPreference(value)}
+                />
+              ))}
+            </div>
+            <div
+              aria-label={tr(locale, 'Характер упражнения', 'Exercise tag')}
+              className="catalog-filter-chips"
+            >
+              <CatalogFilterChip
+                active={selectedTag === 'all'}
+                label={tr(locale, 'Любой характер', 'Any tag')}
+                onClick={() => setSelectedTag('all')}
+              />
+              {exerciseTags.map((tag) => (
+                <CatalogFilterChip
+                  active={selectedTag === tag}
+                  key={tag}
+                  label={tag === 'mighty' ? 'Mighty' : tag === 'cringe' ? 'Cringe' : 'Normal'}
+                  onClick={() => setSelectedTag(tag)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
         <div
           aria-label={tr(locale, 'Основная группа мышц', 'Primary muscle group')}
           className="catalog-filter-chips"
@@ -3610,14 +3838,15 @@ function CatalogView({
           <span>
             {tr(
               locale,
-              `Найдено: ${filteredExercises.length}`,
-              `Found: ${filteredExercises.length}`,
+              formatExerciseCount(filteredExercises.length, locale),
+              formatExerciseCount(filteredExercises.length, locale),
             )}
           </span>
           {hasFilters && (
             <button
               onClick={() => {
                 setQuery('');
+                setGear('');
                 setSelectedMuscle('all');
                 setSelectedTag('all');
                 setSelectedPreference('all');
@@ -3638,25 +3867,20 @@ function CatalogView({
               onClick={() => onOpenExercise(exercise)}
               type="button"
             >
-              <span className="catalog-symbol">
-                {exercise.tag === 'mighty' ? '⚡' : exercise.tag === 'cringe' ? '😬' : '•'}
-              </span>
+              <MuscleThumb exercise={exercise} />
               <div>
                 <strong title={exerciseName(exercise, locale)}>
                   {exerciseName(exercise, locale)}
                 </strong>
                 <small>
-                  {locale === 'en' ? exercise.nameRu : exercise.nameEn} ·{' '}
                   {muscleLabel(exercise.primaryMuscles[0], locale)}
-                  {exercise.scope === 'user' ? ` · ${tr(locale, 'личное', 'personal')}` : ''}
+                  {exercise.equipment.length
+                    ? ' / ' + equipmentName(exercise.equipment[0], locale)
+                    : ''}
+                  {exercise.scope === 'user' ? ' / ' + tr(locale, 'Моё', 'Personal') : ''}
                 </small>
               </div>
-              <span className="catalog-row-end">
-                <Tag tag={exercise.tag} />
-                <span aria-hidden="true" className="catalog-chevron">
-                  →
-                </span>
-              </span>
+              <ChevronRight className="catalog-arrow" size={17} />
             </button>
             <ExercisePreferenceControls
               compact
@@ -3951,11 +4175,7 @@ function ExercisePickerSheet({
                     onPress={() => setShowAddOptions(true)}
                     type="button"
                   >
-                    {tr(
-                      locale,
-                      'Не то упражнение? Создать новое или найти в интернете',
-                      'Not the right exercise? Create a new one or search online',
-                    )}
+                    {tr(locale, 'Добавить своё упражнение', 'Add a personal exercise')}
                   </KeyboardSafeButton>
                 )}
             </>
@@ -4020,7 +4240,7 @@ function ExercisePreferenceControls({
         title={tr(locale, 'Нравится', 'Like')}
         type="button"
       >
-        <span aria-hidden="true">👍</span>
+        <ThumbsUp size={18} />
         {!compact && <span>{tr(locale, 'Нравится', 'Like')}</span>}
       </button>
       <button
@@ -4032,7 +4252,7 @@ function ExercisePreferenceControls({
         title={tr(locale, 'Не нравится — не предлагать', 'Dislike — do not suggest')}
         type="button"
       >
-        <span aria-hidden="true">👎</span>
+        <ThumbsDown size={18} />
         {!compact && <span>{tr(locale, 'Не нравится', 'Dislike')}</span>}
       </button>
     </div>
@@ -4597,7 +4817,13 @@ function Tab({
   onClick: () => void;
 }) {
   return (
-    <button className={`tab ${active ? 'active' : ''}`} onClick={onClick} type="button">
+    <button
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      className={`tab ${active ? 'active' : ''}`}
+      onClick={onClick}
+      type="button"
+    >
       <span className="tab-icon">{icon}</span>
       <span className="tab-label">{label}</span>
     </button>
@@ -4605,45 +4831,14 @@ function Tab({
 }
 
 function NavIcon({ name }: { name: 'workout' | 'progress' | 'explain' | 'catalog' | 'settings' }) {
-  const paths = {
-    workout: (
-      <>
-        <path d="M5 8v8M8 6v12M16 6v12M19 8v8M8 12h8" />
-      </>
-    ),
-    progress: (
-      <>
-        <path d="M4 19V5M4 19h16" />
-        <path d="m7 15 4-4 3 2 5-6" />
-      </>
-    ),
-    explain: (
-      <>
-        <path d="M12 15.5a3.5 3.5 0 0 0 3.5-3.5V7a3.5 3.5 0 1 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z" />
-        <path d="M5.5 11.5v.5a6.5 6.5 0 0 0 13 0v-.5M12 18.5V21M9 21h6" />
-      </>
-    ),
-    catalog: (
-      <>
-        <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H11v16H7.5A2.5 2.5 0 0 0 5 21.5v-16Z" />
-        <path d="M19 5.5A2.5 2.5 0 0 0 16.5 3H13v16h3.5a2.5 2.5 0 0 1 2.5 2.5v-16Z" />
-      </>
-    ),
-    settings: (
-      <>
-        <circle cx="12" cy="12" r="3" />
-        <path
-          d="M19 13.5v-3l-2-.7a7 7 0 0 0-.7-1.6l.9-1.9-2.1-2.1-1.9.9a7 7 0 0 0-1.6-.7L10.5 2h-3l-.7 2a7 7 0 0 0-1.6.7l-1.9-.9-2.1 2.1.9 1.9a7 7 0 0 0-.7 1.6L0 10.5v3l2 .7a7 7 0 0 0 .7 1.6l-.9 1.9 2.1 2.1 1.9-.9a7 7 0 0 0 1.6.7l.7 2.4h3l.7-2a7 7 0 0 0 1.6-.7l1.9.9 2.1-2.1-.9-1.9a7 7 0 0 0 .7-1.6l1.8-.6Z"
-          transform="translate(2)"
-        />
-      </>
-    ),
-  };
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24">
-      {paths[name]}
-    </svg>
-  );
+  const Icon = {
+    workout: Dumbbell,
+    progress: ChartNoAxesCombined,
+    explain: Mic,
+    catalog: BookOpen,
+    settings: Settings2,
+  }[name];
+  return <Icon size={22} aria-hidden="true" />;
 }
 
 function SyncStatusIcon({
@@ -4712,8 +4907,23 @@ function CatalogFilterChip({
   );
 }
 
+function MuscleThumb({ exercise }: { exercise: Exercise }) {
+  const src = '/muscles/' + exercise.primaryMuscles[0] + '.webp';
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  return (
+    <span className="muscle-thumb">
+      {failedSrc === src ? (
+        <Dumbbell size={24} aria-hidden="true" />
+      ) : (
+        <img width={60} height={62} alt="" src={src} onError={() => setFailedSrc(src)} />
+      )}
+      {exercise.tag !== 'normal' && <Tag tag={exercise.tag} />}
+    </span>
+  );
+}
+
 function Tag({ tag }: { tag: Exercise['tag'] }) {
-  const labels = { mighty: '⚡ Mighty', normal: '• Normal', cringe: '😬 Cringe' };
+  const labels = { mighty: 'Mighty', normal: 'Normal', cringe: 'Cringe' };
   return <span className={`tag ${tag}`}>{labels[tag]}</span>;
 }
 
@@ -4734,6 +4944,7 @@ function muscleLabel(
     glutes: ['Ягодицы', 'Glutes'],
     adductors: ['Приводящие мышцы', 'Adductors'],
     calves: ['Икры', 'Calves'],
+    rotator_cuff: ['Вращательная манжета плеча', 'Rotator cuff'],
     core: ['Кор', 'Core'],
   };
   const label = labels[muscle ?? ''];

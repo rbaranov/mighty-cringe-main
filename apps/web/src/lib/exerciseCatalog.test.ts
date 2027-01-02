@@ -332,3 +332,34 @@ describe('catalogDiscoveryQuery', () => {
     expect(catalogDiscoveryQuery(globalExerciseCatalog, ' ')).toBeNull();
   });
 });
+
+describe('new standard exercises', () => {
+  it('keeps the personal history and preference key without persisting the standard metadata', () => {
+    const global = globalExerciseCatalog.find((e) => e.id.endsWith('0055'))!;
+    const user: Exercise = {
+      ...global,
+      scope: 'user',
+      id: '90000000-0000-4000-8000-000000000123',
+      nameRu: global.aliases[0],
+      nameEn: global.aliases[0],
+      primaryMuscles: ['back'],
+      aliases: [],
+      equipment: [],
+    };
+    const choices = collapseExerciseCatalogDuplicates([global, user]);
+    expect(choices).toHaveLength(1);
+    expect(choices[0].id).toBe(user.id);
+    expect(choices[0].primaryMuscles).toEqual(global.primaryMuscles);
+    expect(user.primaryMuscles).toEqual(['back']);
+    expect(
+      filterExerciseCatalog(
+        choices,
+        { tag: 'all', muscle: 'all', query: global.nameEn, preference: 'like' },
+        new Map([[user.id, 'like']]),
+      ),
+    ).toEqual(choices);
+    expect(
+      collapseExerciseCatalogDuplicates([global, { ...user, deletedAt: '2026-12-15T01:00:00Z' }]),
+    ).toEqual([global]);
+  });
+});

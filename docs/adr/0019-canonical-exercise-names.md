@@ -43,6 +43,12 @@ matches a global canonical name or alias is omitted from new catalog choices, so
 canonical card wins without deleting the personal record or changing historical workout and set
 references.
 
+For the 34 exercises promoted from the December export (catalog numbers 42-75), the
+client instead keeps the existing personal UUID as the selectable identity. An exact
+name or alias match supplies standard guidance and anatomy while retaining personal
+history and preferences. This is a read-time projection and does not rewrite stored records.
+See [mobile exercise atlas](../development/mobile-atlas.md).
+
 ## Consequences
 
 - Catalog cards stay concise enough for mobile but remain unambiguous.
