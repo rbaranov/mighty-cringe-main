@@ -78,6 +78,48 @@ summary {
 .app-shell .add-set {
   min-height: 44px;
 }
+.workout-live .exercise-card-actions .add-set,
+.detail-dock .button.primary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+}
+.sheet.set-entry-sheet .set-stepper-control input {
+  font-size: 24px;
+}
+.app-shell .settings-menu-item small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.app-shell .settings-menu-item {
+  grid-template-columns: 38px minmax(0, 1fr) minmax(0, auto) 18px;
+  gap: 3px 8px;
+}
+.settings-menu-item > span:nth-child(2),
+.settings-menu-item .settings-menu-end {
+  display: contents;
+}
+.settings-menu-item .settings-menu-icon {
+  grid-row: 1 / span 2;
+}
+.settings-menu-item > span:nth-child(2) small {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  margin: 0;
+}
+.settings-menu-item .settings-menu-end small {
+  grid-column: 3;
+  grid-row: 1;
+  margin: 0;
+  max-width: 100px;
+}
+.settings-menu-item .settings-menu-end b {
+  grid-column: 4;
+  grid-row: 1 / span 2;
+}
 .app-shell .exercise-card-head,
 .app-shell .exercise-card-actions {
   align-items: center;
@@ -564,6 +606,19 @@ summary {
 @media (max-width: 359px) {
   .app-shell {
     padding-inline: 10px;
+  }
+  .library .library-search input::placeholder {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .sheet.set-entry-sheet .form-grid {
+    gap: 6px;
+  }
+  .app-shell .settings-menu-item {
+    column-gap: 6px;
+  }
+  .settings-menu-item .settings-menu-end small {
+    max-width: 80px;
   }
   .library-title h1 {
     font-size: 24px;
