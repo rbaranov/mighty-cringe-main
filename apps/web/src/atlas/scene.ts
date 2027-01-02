@@ -28,21 +28,42 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
   scene.add(rig.model);
   const removeRig = () => {
     scene.remove(rig.model);
-    rig.model.geometry.dispose();
-    rig.model.material.dispose();
-    rig.model.skeleton.dispose();
+    rig.dispose();
   };
   const metal = new T.MeshStandardMaterial({ color: 0x93a5b3, roughness: 0.3, metalness: 0.45 });
   const rubber = new T.MeshStandardMaterial({ color: 0x283546, roughness: 0.68 });
   const rope = new T.MeshStandardMaterial({ color: 0x5c849a });
   const cylinder = new T.CylinderGeometry(1, 1, 1, 32);
+  // Bevelled rubber rim and recessed hub. The same unit profile is reused
+  // for both ends of a dumbbell and for full-size plates.
+  const disc = new T.LatheGeometry(
+    [
+      [0, -0.43],
+      [0.24, -0.43],
+      [0.29, -0.38],
+      [0.72, -0.38],
+      [0.76, -0.48],
+      [0.91, -0.5],
+      [0.98, -0.43],
+      [1, -0.33],
+      [1, 0.33],
+      [0.98, 0.43],
+      [0.91, 0.5],
+      [0.76, 0.48],
+      [0.72, 0.38],
+      [0.29, 0.38],
+      [0.24, 0.43],
+      [0, 0.43],
+    ].map(([x, y]) => new T.Vector2(x, y)),
+    48,
+  );
   const pad = new T.BoxGeometry(2, 1, 0.48);
   const kit: T.Mesh[] = [];
   const up = new V(0, 1, 0);
   function place(p: Prop, i: number) {
     if (!kit[i]) {
       kit[i] = new T.Mesh(
-        p.kind === 'pad' ? pad : cylinder,
+        p.kind === 'pad' ? pad : p.kind === 'disc' || p.kind === 'plate' ? disc : cylinder,
         p.kind === 'cable' ? rope : ['iron', 'bar'].includes(p.kind) ? metal : rubber,
       );
       scene.add(kit[i]);
@@ -54,7 +75,15 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
     obj.quaternion.setFromUnitVectors(up, axis.normalize());
   }
   // Fit a complete repetition once. The camera must not jump as the athlete moves.
-  const points = Array.from({ length: 11 }, (_, i) => pose(g, i / 10).points).flat();
+  const samples = Array.from({ length: 11 }, (_, i) => pose(g, i / 10));
+  const points = samples.flatMap((sample) => sample.points);
+  // Envelope of the main muscle on the near side throughout the movement.
+  const closePoints = samples.flatMap(({ matrices }) =>
+    rig.landmarks.map(({ p, b1, b2, t }) =>
+      p.clone().applyMatrix4(matrices[b1]).lerp(p.clone().applyMatrix4(matrices[b2]), t),
+    ),
+  );
+  let framing = points;
   const bounds = new T.Box3().setFromPoints(points);
   const center = bounds.getCenter(new V());
   const startingAngle =
@@ -92,15 +121,25 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
     camera.lookAt(focus);
     camera.updateMatrixWorld();
     const all = new T.Box3().setFromPoints(
-      points.map((p) => p.clone().applyMatrix4(camera.matrixWorldInverse)),
+      framing.map((p) => p.clone().applyMatrix4(camera.matrixWorldInverse)),
     );
     // The projected centre can shift with the angle. Preserve the user's pan.
-    const mid = all.getCenter(new V()).sub(center.clone().applyMatrix4(camera.matrixWorldInverse));
-    const pad = [17, 50].includes(n)
-      ? 0.23
-      : [3, 5, 9, 18, 53, 54, 61, 62, 71, 72, 74].includes(n)
-        ? 0.193
-        : 0.131;
+    const mid = all
+      .getCenter(new V())
+      .sub(
+        new T.Box3()
+          .setFromPoints(framing)
+          .getCenter(new V())
+          .applyMatrix4(camera.matrixWorldInverse),
+      );
+    const pad =
+      framing !== points
+        ? 0.118
+        : [17, 50].includes(n)
+          ? 0.23
+          : [3, 5, 9, 18, 53, 54, 61, 62, 71, 72, 74].includes(n)
+            ? 0.193
+            : 0.131;
     const size =
       Math.max((all.max.x - all.min.x + 2 * pad) / ratio, all.max.y - all.min.y + 2 * pad) /
       (2 * zoom);
@@ -119,6 +158,7 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
       bone.matrix.copy(movement.matrices[i]);
       bone.matrixWorldNeedsUpdate = true;
     });
+    rig.shape.set(movement.shape);
     movement.props.forEach(place);
     renderer.render(scene, camera);
   }
@@ -132,7 +172,7 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
   function dispose() {
     watch.disconnect();
     removeRig();
-    for (const resource of [metal, rubber, rope, cylinder, pad, renderer]) resource.dispose();
+    for (const resource of [metal, rubber, rope, cylinder, disc, pad, renderer]) resource.dispose();
   }
   signal.addEventListener('abort', dispose, { once: true });
   return {
@@ -143,7 +183,25 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
       elevation = T.MathUtils.clamp(elevation + dy * 0.009, -1.25, 1.25);
       resize();
     },
+    focusMuscle() {
+      if (!closePoints.length) return;
+      framing = closePoints;
+      focus.copy(new T.Box3().setFromPoints(framing).getCenter(new V()));
+      const muscle = exercise.primaryMuscles[0];
+      yaw =
+        muscle === 'biceps'
+          ? 1.2
+          : muscle === 'triceps'
+            ? 2.05
+            : ['hamstrings', 'calves', 'glutes'].includes(muscle)
+              ? 2.4
+              : startingAngle;
+      elevation = startTilt;
+      zoom = 1;
+      resize();
+    },
     view(angle: number, scale = 1, offset = 0) {
+      framing = points;
       yaw = angle;
       elevation = 0.08;
       zoom = scale;
@@ -152,7 +210,11 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
       resize();
     },
     zoom(factor: number) {
-      zoom = T.MathUtils.clamp(zoom * factor, 0.8, 3.5);
+      zoom = T.MathUtils.clamp(
+        zoom * factor,
+        framing === points ? 0.8 : 0.25,
+        framing === points ? 6 : 3.5,
+      );
       resize();
     },
     pan(dx: number, dy: number) {
@@ -165,6 +227,7 @@ export async function scene(canvas: HTMLCanvasElement, exercise: Exercise, signa
       render();
     },
     reset() {
+      framing = points;
       yaw = startingAngle;
       elevation = startTilt;
       zoom = 1;

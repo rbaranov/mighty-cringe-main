@@ -3,7 +3,7 @@ Based on BodyParts3D, © The Database Center for Life Science (CC BY 4.0)
 and Z-Anatomy by Gauthier Kervyn (CC BY-SA 4.0).
 Original model, muscle illustrations, posed and recolored model by MightyCringe
 licensed under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
-GLB simplified with meshoptimizer to 242995 triangles. Original meshes by Charleeh. Joint weights, motion, shading and highlighting are added at runtime.
+GLB simplified with meshoptimizer to 242995 triangles. Original meshes by Charleeh. Joint weights, motion, muscle deformation, grip surfaces, shading and highlighting are added at runtime.
 Original credits and change history follow.
 
 # Attribution

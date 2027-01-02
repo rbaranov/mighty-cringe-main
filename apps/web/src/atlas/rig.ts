@@ -2,6 +2,9 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { Muscle } from './guide';
+import { muscleShape, shapeCount, slot } from './muscles';
+import { bendHand, gripRadius, handGeometry, unilateral } from './grip';
+import { muscleGroups } from '@mighty-cringe/contracts';
 import type { Exercise } from '@mighty-cringe/contracts';
 
 const regions: Record<Muscle, RegExp> = {
@@ -87,12 +90,15 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
   const xyz = new Float32Array(count * 3),
     normal = new Float32Array(count * 3),
     colors = new Float32Array(count * 3);
+  const offsets = new Float32Array(count * 4);
   const weights = new Float32Array(count * 4),
     bind = new Uint8Array(count * 4),
     idx = new Uint32Array(indices);
   const p = new V(),
     v = new V(),
+    delta = new V(),
     tint = new T.Color();
+  const landmarks: { p: V; b1: number; b2: number; t: number }[] = [];
   let offset = 0,
     k = 0;
   const names = new Set<string>();
@@ -100,9 +106,9 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
     const a = mesh.geometry.attributes;
     const name = String(mesh.userData.name).toLowerCase();
     const side = mesh.userData.side;
-    const working = ![29, 30, 42, 56, 65, 75].includes(n) || side === 'left';
-    const primary = working && exercise.primaryMuscles.some((m) => muscleMatches(name, m, n));
-    const secondary = working && exercise.secondaryMuscles.some((m) => muscleMatches(name, m, n));
+    const working = !unilateral(n) || side === 'left';
+    const primary = working && exercise.primaryMuscles.find((m) => muscleMatches(name, m, n));
+    const secondary = working && exercise.secondaryMuscles.find((m) => muscleMatches(name, m, n));
     const bone = mesh.userData.layer === 'skeleton';
 
     const box = mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
@@ -123,6 +129,15 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
     if (primary || secondary) names.add(name);
     // An isolation view keeps the skeleton as a landmark and reveals deep muscles.
     if (isolate && !bone && !primary && !secondary) continue;
+    const sign = middle.x < 0 ? -1 : 1;
+    const group =
+      !bone && working && n
+        ? primary || secondary || muscleGroups.find((m) => muscleMatches(name, m, n))
+        : undefined;
+    const deform = group && muscleShape(group, box, sign);
+    const channel = group ? slot(sign, group) : 0;
+    const radius = arm && box.min.y < 0.92 ? gripRadius(n, sign) : 0;
+    const curl = radius ? bendHand(joints(sign).grip, radius, sign, name) : null;
     tint.set(primary ? 0xff4826 : secondary ? 0xffb839 : bone ? 0xe2e7ec : 0x91a0ae);
     for (let j = 0; j < a.position.count; j++) {
       const index = offset + j;
@@ -138,16 +153,13 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
         .toArray(colors, index * 3);
       const x = Math.abs(p.x),
         y = p.y;
-      // Curl the distal phalanges around the handle instead of leaving an open palm.
-      if (arm && n && ![77, 78, 79, 37, 38, 28, 33].includes(n) && y < 0.812) {
-        const d = 0.812 - y;
-        // Strip the resting curve of the fingers before bending them around the grip.
-        const angle = Math.min(d / 0.022, 3.55);
-        const r = 0.082 - p.z + 0.021 * smooth(d, 0, 0.052) + 0.024 * smooth(d, 0.038, 0.08);
-        p.y = 0.812 - r * Math.sin(angle);
-        p.z = 0.082 - r * Math.cos(angle);
-        if (/thumb|pollicis/.test(name)) p.x -= Math.sign(p.x) * d * 0.85;
+      if (curl && y < 0.88) {
+        curl(p);
         p.toArray(xyz, index * 3);
+      }
+      if (deform) {
+        deform(p, delta).toArray(offsets, index * 4);
+        offsets[index * 4 + 3] = channel;
       }
       let b1 = 0,
         b2 = 0,
@@ -159,7 +171,7 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
         b1 = start;
         b2 = start + 1;
         t = bone ? Number(!upper) : 1 - smooth(y, 1.065, 1.153);
-        if (n === 77 && y < 0.919) {
+        if ((n === 77 || curl) && y < 0.919) {
           b1 = start + 1;
           b2 = handIndex(middle.x > 0 ? 1 : -1);
           t = bone ? Number(!/ulna|radius/.test(name)) : 1 - smooth(y, 0.86, 0.918);
@@ -189,6 +201,8 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
           t = bone ? Number(!/tibia|fibula/.test(name)) : 1 - smooth(y, 0.042, 0.119);
         }
       }
+      if (sign === 1 && primary === exercise.primaryMuscles[0] && j % 24 === 0)
+        landmarks.push({ p: p.clone(), b1, b2, t });
       bind[index * 4] = b1;
       bind[index * 4 + 1] = b2;
       weights[index * 4] = 1 - t;
@@ -199,7 +213,24 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
     offset += a.position.count;
   }
   geometry.setIndex(new T.BufferAttribute(idx.subarray(0, k), 1));
+  // Precompute the change in surface normals at full contraction once.
+  // The compact signed delta avoids uploading a new normal buffer on each frame.
+  const flexed = xyz.slice();
+  for (let i = 0; i < offset; i++)
+    for (let axis = 0; axis < 3; axis++) flexed[3 * i + axis] += offsets[4 * i + axis];
+  geometry.setAttribute('position', new T.BufferAttribute(flexed, 3));
+  geometry.computeVertexNormals();
+  const flexedNormals = geometry.getAttribute('normal').array;
+  const normalDelta = new Int8Array(count * 3);
+  for (let i = 0; i < offset; i++)
+    if (offsets[i * 4 + 3] !== 0)
+      for (let axis = 0; axis < 3; axis++) {
+        const j = 3 * i + axis;
+        normalDelta[j] = Math.round((flexedNormals[j] - normal[j]) * 63);
+      }
+  geometry.setAttribute('normalDelta', new T.BufferAttribute(normalDelta, 3, true));
   geometry.setAttribute('position', new T.BufferAttribute(xyz, 3));
+  geometry.setAttribute('offsetAndSlot', new T.BufferAttribute(offsets, 4));
   geometry.setAttribute('normal', new T.BufferAttribute(normal, 3));
   geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
   geometry.setAttribute('skinIndex', new T.BufferAttribute(bind, 4));
@@ -208,11 +239,53 @@ export function makeRig(source: T.Group, exercise: Exercise, n: number, isolate:
     geometry,
     new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }),
   );
+  const shape = new Float32Array(shapeCount);
+  // Displace before skinning so that the bulge follows the limb. Only the
+  // small array of channel weights changes between frames.
+  model.material.onBeforeCompile = (shader) => {
+    shader.uniforms.muscleShape = { value: shape };
+    shader.vertexShader =
+      `
+      attribute vec4 offsetAndSlot;
+      attribute vec3 normalDelta;
+      uniform float muscleShape[${shapeCount}];
+    ` +
+      shader.vertexShader
+        .replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>
+        float contraction = muscleShape[int(offsetAndSlot.w)];
+        objectNormal = normalize(objectNormal + normalDelta * (2.0 * contraction));`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\ntransformed += offsetAndSlot.xyz * contraction;',
+        );
+  };
   bones.forEach((b) => {
     model.add(b);
     b.matrixAutoUpdate = false;
   });
   model.bind(new T.Skeleton(bones));
   model.frustumCulled = false;
-  return { model, bones, names };
+  const hands: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[] = [];
+  if (!isolate)
+    for (const side of [1, -1]) {
+      const radius = gripRadius(n, side);
+      if (!radius) continue;
+      const hand = new T.Mesh(
+        handGeometry(joints(side).grip, radius, side),
+        new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
+      );
+      bones[handIndex(side)].add(hand);
+      hands.push(hand);
+    }
+  function dispose() {
+    for (const part of [model, ...hands]) {
+      part.geometry.dispose();
+      part.material.dispose();
+    }
+    model.skeleton.dispose();
+  }
+  return { model, bones, names, shape, dispose, landmarks };
 }

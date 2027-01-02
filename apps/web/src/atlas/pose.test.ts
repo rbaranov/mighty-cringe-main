@@ -6,8 +6,7 @@ import { jointCount, joints, boneCount, handIndex } from './rig';
 
 const forNumber = (n: number) =>
   guide(globalExerciseCatalog.find((e) => Number(e.id.slice(-4)) === n)!)!;
-const grip = (p: Pose, s = 1) =>
-  joints(s).grip.applyMatrix4(p.matrices[s === 1 ? 2 : 2 + jointCount]);
+const grip = (p: Pose, s = 1) => joints(s).grip.applyMatrix4(p.matrices[handIndex(s)]);
 
 describe('exercise atlas', () => {
   it('offers a full looping movement with rigid segments for every standard exercise', () => {

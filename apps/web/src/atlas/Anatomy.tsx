@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Exercise } from '@mighty-cringe/contracts';
 import {
   Expand,
+  Scan,
   Minimize2,
   Pause,
   Play,
@@ -97,6 +98,29 @@ export function Anatomy({ exercise }: { exercise: Exercise }) {
     else el.show();
     return () => el.close();
   }, [wide]);
+  // Long exercise names, the keyboard and safe areas all change the space
+  // above the action button. Keep the playback controls in the visible area.
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    const page = el.closest<HTMLElement>('.app-content');
+    if (!page || wide) return;
+    const fit = () => {
+      const top =
+        el.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
+      const player = el.querySelector<HTMLElement>('.atlas-player')?.offsetHeight ?? 60;
+      el.style.setProperty(
+        '--stage-room',
+        Math.floor(page.clientHeight - top - player - 10) + 'px',
+      );
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(page);
+    page
+      .querySelectorAll('.exercise-detail-title,.exercise-detail-meta,.exercise-segments')
+      .forEach((e) => observer.observe(e));
+    fit();
+    return () => observer.disconnect();
+  }, [wide, status]);
   const controls = status === 'ready';
   const full = label(wide ? 'Свернуть' : 'На весь экран', wide ? 'Collapse' : 'Full screen');
   return (
@@ -185,6 +209,18 @@ export function Anatomy({ exercise }: { exercise: Exercise }) {
             }}
           >
             {wide ? <Minimize2 /> : <Expand />}
+          </button>
+        )}
+        {controls && wide && (
+          <button
+            className="atlas-focus"
+            onClick={() => {
+              move(false);
+              viewer.current?.focusMuscle();
+            }}
+          >
+            <Scan />
+            {label('К мышце', 'Focus muscle')}
           </button>
         )}
         {controls && (

@@ -379,11 +379,7 @@ summary {
 }
 .atlas-stage {
   position: relative;
-  height: clamp(
-    228px,
-    min(38dvh, 100dvh - 548px - env(safe-area-inset-bottom) - env(safe-area-inset-top)),
-    410px
-  );
+  height: clamp(212px, min(40dvh, var(--stage-room, 38dvh)), 410px);
   flex: 1;
   min-height: 0;
 }
@@ -440,6 +436,12 @@ summary {
   position: absolute;
   left: 8px;
   top: 8px;
+}
+.anatomy .atlas-focus {
+  position: absolute;
+  left: 8px;
+  top: 56px;
+  padding: 0 9px;
 }
 .anatomy .atlas-isolate {
   top: auto;

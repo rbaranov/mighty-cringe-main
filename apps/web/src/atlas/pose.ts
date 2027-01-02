@@ -1,5 +1,7 @@
 import { Matrix4, Quaternion, MathUtils } from 'three';
 import { joints, pelvis, V, jointCount, headIndex, handIndex } from './rig';
+import { gripAxis, gripKind, gripRadius, unilateral as isUnilateral } from './grip';
+import { shapeCount, shapeForSide } from './muscles';
 import type { Guide } from './guide';
 
 const rad = MathUtils.degToRad;
@@ -88,10 +90,10 @@ export function pose(g: Guide | null, u: number) {
   let upper = 0,
     lower = 0,
     out = 8,
-    elbowOut = 0,
-    twist = 0;
+    elbowOut = 0;
   let anchor = true;
-  const unilateral = [29, 30, 42, 56, 65, 75].includes(n);
+  const unilateral = isUnilateral(n);
+  const shape = new Float32Array(shapeCount);
   const props: Prop[] = [];
   const line = (kind: Prop['kind'], a: V, b: V, radius = 0.014) =>
     props.push({ kind, a, b, radius });
@@ -103,7 +105,7 @@ export function pose(g: Guide | null, u: number) {
       radius,
     );
   const bar = (c: V, w = 0.68) => {
-    across('bar', c, 2 * w, 0.014);
+    across('bar', c, 2 * w, gripRadius(n, 1) || 0.014);
     for (const s of [1, -1]) {
       across('disc', c.clone().addScaledVector(X, s * (w - 0.1)), 0.061, w > 0.6 ? 0.153 : 0.102);
       across('iron', c.clone().addScaledVector(X, s * (w - 0.1)), 0.074, 0.046);
@@ -220,7 +222,7 @@ export function pose(g: Guide | null, u: number) {
   if (m === 'muscleup') {
     const transition = MathUtils.smootherstep(t, 0.45, 0.8);
     pitch = -12 + 39 * transition - 20 * MathUtils.smootherstep(t, 0.82, 1);
-    hip.y = 1.022 + 1.035 * t;
+    hip.y = 1.035 + 1.007 * t;
     hip.z = -0.084 * Math.sin(t * Math.PI) + 0.024 * transition;
     anchor = false;
   }
@@ -323,7 +325,6 @@ export function pose(g: Guide | null, u: number) {
     lower = 3;
     out = 9;
     elbowOut = 0;
-    twist = 0;
     if (active) {
       if (pull || shoulderPress) {
         const reach = pull ? 1 - t : t;
@@ -422,7 +423,7 @@ export function pose(g: Guide | null, u: number) {
     if (n === 57) fixed = new V(s * 0.275, 0.501, 0.115);
     if (n === 44) {
       fixed = new V(s * 0.28, 2.026, 0.168);
-      pole = new V(0.95 * s, -0.8, -0.75);
+      pole = new V(1.15 * s, -0.42, -0.82);
     }
     if (n === 5 || n === 62) {
       fixed = position(new V(s * 0.372, 1.397, -0.093), body);
@@ -475,6 +476,13 @@ export function pose(g: Guide | null, u: number) {
       fixed = new V(s * 0.305, 0.079, 0.503);
       pole = new V(s * 0.8, 1, -0.73);
     }
+    if (n === 59) {
+      fixed = shoulder
+        .clone()
+        .add(new V(-s * 0.021, 0, 0))
+        .addScaledVector(axis(14 + 77 * t), 0.588);
+      pole = new V(s * 0.16, -1, -1);
+    }
     if (n === 43) {
       fixed = head
         .clone()
@@ -502,7 +510,7 @@ export function pose(g: Guide | null, u: number) {
     if (n === 71 || n === 72 || n === 7) {
       const x = s * (n === 72 ? 0.152 : 0.273),
         z = 0.125;
-      const length = j.elbow.distanceTo(j.shoulder) + j.grip.distanceTo(j.elbow) - 0.0015;
+      const length = j.elbow.distanceTo(j.shoulder) + j.grip.distanceTo(j.elbow) - 0.006;
       fixed = new V(
         x,
         shoulder.y -
@@ -512,41 +520,66 @@ export function pose(g: Guide | null, u: number) {
       pole = new V(s * 0.28, 0, -1);
     }
     const endpoint = n === 77 ? j.wrist : j.grip;
+    // Leave a few millimetres for the wrist angle at full extension.
+    const radius = gripRadius(n, s);
+    const reach = endpoint.distanceTo(j.elbow) - (radius ? 0.0045 : 0);
     if (fixed) {
-      [up, fore] = solveLimb(
-        shoulder,
-        fixed,
-        pole,
-        j.elbow.distanceTo(j.shoulder),
-        endpoint.distanceTo(j.elbow),
-      );
+      [up, fore] = solveLimb(shoulder, fixed, pole, j.elbow.distanceTo(j.shoulder), reach);
     }
     const armDir = (up ?? axis(upper, s * out)).normalize();
     const foreDir = (fore ?? axis(lower, s * elbowOut)).normalize();
-    const q1 = hinge(j.elbow.clone().sub(j.shoulder), armDir);
-    const upperMatrix = map(j.shoulder, shoulder, q1);
-    const elbow = position(j.elbow, upperMatrix);
-    twist = ([4, 69].includes(n) ? 78 * (1 - t) : 85) * s;
+    const upperLength = j.elbow.distanceTo(j.shoulder);
+    const elbow = shoulder.clone().addScaledVector(armDir, upperLength);
+    const kind = gripKind(n, s);
+    const dir = gripAxis(n, s, foreDir, armT);
     const restFore = endpoint.clone().sub(j.elbow).normalize();
     const q2 = hinge(restFore, foreDir);
     // Rotate about the forearm to keep the knuckles parallel to the handle.
-    const pronated = [1, 3, 5, 7, 9, 16, 18, 53, 54, 55, 62, 71, 72, 74].includes(n);
-    const supinated = [21, 32, 34, 40, 60, 67].includes(n);
-    if (pronated || supinated || row || n === 13 || n === 49) {
+    if (dir) {
       const from = X.clone().applyQuaternion(q2).projectOnPlane(foreDir).normalize();
-      const to = (row ? Y : X)
-        .clone()
-        .multiplyScalar(pronated || n === 13 || n === 49 ? -1 : row ? s : 1)
-        .projectOnPlane(foreDir)
-        .normalize();
+      const to = dir.clone().projectOnPlane(foreDir).normalize();
       const angle = Math.atan2(foreDir.dot(from.clone().cross(to)), from.dot(to));
       q2.premultiply(new Quaternion().setFromAxisAngle(foreDir, angle));
-    } else q2.premultiply(rot(foreDir, twist));
-    const lowerMatrix = map(j.elbow, elbow, q2);
-    const palm =
-      n === 77
-        ? map(j.wrist, position(j.wrist, lowerMatrix), rot(Y, 180).multiply(rot(X, 90)))
-        : lowerMatrix;
+    } else q2.premultiply(rot(foreDir, 85 * s));
+    let lowerMatrix = map(j.elbow, elbow, q2);
+    let palm = lowerMatrix;
+    if (dir) {
+      // Align the hand around its contact centre. A small residual wrist angle
+      // compensates for the offset of the grip from the forearm in the scan.
+      const wrist = hinge(X.clone().applyQuaternion(q2), dir).multiply(q2);
+      palm = map(j.grip, elbow.clone().addScaledVector(foreDir, reach), wrist);
+      // Solve again at the actual wrist. Using the centre of the handle as
+      // the end of a rigid forearm leaves a gap when the wrist bends.
+      const target = position(j.wrist, palm);
+      const original = j.wrist.clone().sub(j.elbow);
+      const bendPole = fixed ? pole : armDir.clone().sub(foreDir);
+      const [humerus, ulna] = solveLimb(shoulder, target, bendPole, upperLength, original.length());
+      elbow.copy(shoulder).add(humerus);
+      armDir.copy(humerus).normalize();
+      foreDir.copy(ulna).normalize();
+      const adjusted = hinge(original.applyQuaternion(q2), foreDir).multiply(q2);
+      lowerMatrix = map(j.elbow, elbow, adjusted);
+    } else if (n === 77) {
+      palm = map(j.wrist, position(j.wrist, lowerMatrix), rot(Y, 180).multiply(rot(X, 90)));
+    }
+    // Start from a lateral pose for overhead movements to avoid the 180
+    // degree singularity of rotating a downward arm straight upwards.
+    const restArm = j.elbow.clone().sub(j.shoulder);
+    const reference = [25, 31, 43, 44, 75].includes(n) ? rot(Z, s * 80) : new Quaternion();
+    const q1 = hinge(restArm.applyQuaternion(reference), armDir).multiply(reference);
+    const upperMatrix = map(j.shoulder, shoulder, q1);
+    if (g && active) {
+      const thighDir = j.knee.clone().sub(j.hip).transformDirection(thighMatrix);
+      const shinDir = j.ankle.clone().sub(j.knee).transformDirection(shinMatrix);
+      shapeForSide(shape, {
+        guide: g,
+        side: s,
+        t: armT,
+        elbow: armDir.angleTo(foreDir),
+        knee: thighDir.angleTo(shinDir),
+        elevation: armDir.angleTo(new V(0, -1, 0).applyQuaternion(trunk)),
+      });
+    }
     matrices[handIndex(s)] = palm;
     const hand = position(j.grip, palm);
     matrices[base] = upperMatrix;
@@ -554,17 +587,12 @@ export function pose(g: Guide | null, u: number) {
     hands.push(hand);
     points.push(hand, elbow, shoulder);
     if (!active) continue;
-    if ([2, 4, 10, 13, 20, 27, 31, 49, 55, 60, 64, 66, 68, 69, 73, 75, 76, 80].includes(n)) {
-      const dir = [4, 69].includes(n)
-        ? new V(s * Math.sin((t * Math.PI) / 2), 0, Math.cos((t * Math.PI) / 2))
-        : [2, 10, 20, 64, 66, 68, 76, 80].includes(n)
-          ? Z
-          : X;
-      across('bar', hand, 0.29, 0.015, dir);
+    if (kind === 'dumbbell' && dir) {
+      across('bar', hand, 0.29, radius, dir);
       for (const d of [-1, 1])
         across('disc', hand.clone().addScaledVector(dir, d * 0.112), 0.064, 0.077, dir);
     }
-    if ([6, 8, 15, 19, 22, 25, 29, 30, 32, 35, 42, 56, 65, 70].includes(n)) {
+    if (kind === 'cable' && dir) {
       const a =
         n === 25
           ? new V(0, 0.7, -0.96)
@@ -581,28 +609,37 @@ export function pose(g: Guide | null, u: number) {
                       : hand.y,
                 [25, 70].includes(n) ? -0.46 : n === 15 ? -0.45 : n === 32 ? 0.31 : 1.19,
               );
-      if (row) {
-        const mount = new V(0, hand.y, hand.z + 0.125);
-        across('iron', hand, 0.15, 0.017, Y);
-        line('iron', hand, mount, 0.01);
-        if (s === 1 || unilateral) line('cable', mount, new V(0, 0.21, 1.31), 0.005);
-      } else {
-        line('cable', hand, a, n === 42 || n === 65 ? 0.009 : 0.004);
-        across('iron', hand, 0.128, 0.019);
-      }
+      // Anchor the cable beyond the palm, with a yoke instead of a line
+      // emerging through the middle of the hand.
+      const mount = row
+        ? new V(unilateral ? hand.x : 0, hand.y, hand.z + 0.125)
+        : hand.clone().lerp(a, Math.min(1, 0.111 / hand.distanceTo(a)));
+      across('iron', hand, 0.144, radius, dir);
+      for (const d of [-1, 1])
+        line('iron', hand.clone().addScaledVector(dir, d * 0.069), mount, 0.007);
+      if (!row || s === 1)
+        line('cable', mount, row ? new V(0, 0.21, 1.31) : a, n === 42 || n === 65 ? 0.009 : 0.005);
     }
-    if ([14, 21, 24, 36, 46, 47, 48, 51, 52].includes(n)) {
-      across('iron', hand, 0.18, 0.019, [14, 36, 46, 47].includes(n) ? Y : X);
+    if (kind === 'machine' && dir) {
+      across('iron', hand, 0.18, radius, dir);
       line(
         'iron',
-        hand.clone().addScaledVector([14, 36, 46, 47].includes(n) ? Y : X, s * 0.08),
+        hand.clone().addScaledVector(dir, -0.08),
         new V(0.47 * s, 0.39, [46, 47, 36].includes(n) ? 0.89 : -0.27),
         0.018,
       );
     }
-    if ([17, 28, 33, 37, 38, 50].includes(n)) across('iron', hand, 0.225, 0.016, n === 28 ? X : Z);
-    if (n === 57) across('bar', new V(s * 0.275, 0.501, 0), 0.85, 0.024, Z);
-    if (n === 58) across('bar', new V(s * 0.232, 2.062, 0.128), 0.39, 0.017, Z);
+    if (kind === 'support' && dir) across('iron', hand, 0.225, radius, dir);
+    if (n === 57) across('bar', new V(s * 0.275, 0.501, 0), 0.85, radius, Z);
+    if (n === 58) across('bar', new V(s * 0.213, 2.062, 0.128), 0.39, radius, Z);
+    if (kind === 'plate' && dir) {
+      const inward = new V(-s, 0, 0).applyAxisAngle(Y, n === 43 ? haloAngle : 0);
+      across('iron', hand, 0.15, radius, dir);
+      for (const d of [-1, 1]) {
+        const edge = hand.clone().addScaledVector(dir, d * 0.071);
+        line('iron', edge, edge.clone().addScaledVector(inward, 0.085), 0.013);
+      }
+    }
     if ([37, 38].includes(n))
       across(
         'roller',
@@ -625,19 +662,15 @@ export function pose(g: Guide | null, u: number) {
         ? position(joints(1).elbow, matrices[1]).setX(0)
         : position(new V(0, 1.397, -0.093), body),
     );
-  if (n === 43 || n === 59)
-    across(
-      'plate',
-      c,
-      0.034,
-      0.168,
-      n === 43 ? new V(Math.sin(u * 2 * Math.PI), 0, Math.cos(u * 2 * Math.PI)) : Z,
-    );
+  if (n === 43 || n === 59) {
+    const normal = n === 43 ? Z.clone().applyAxisAngle(Y, 2 * Math.PI * u) : axis(14 + 77 * t);
+    across('plate', c, 0.035, 0.098, normal);
+    across('iron', c, 0.04, 0.032, normal);
+  }
   if (n === 63) {
-    const top = c.clone().addScaledVector(Y, 0.038);
-    line('bar', top, c.clone().addScaledVector(Y, -0.215), 0.016);
-    for (const dy of [0.038, -0.215])
-      across('disc', c.clone().addScaledVector(Y, dy), 0.067, 0.102, Y);
+    across('bar', c, 0.37, gripRadius(n, 1));
+    for (const dx of [-0.145, 0.145])
+      across('disc', c.clone().addScaledVector(X, dx), 0.067, 0.102);
   }
   if ([16, 34, 44].includes(n))
     across('bar', n === 44 ? new V(0, 2.026, 0.168) : new V(0, 2.062, 0.128), 1.06, 0.016);
@@ -701,5 +734,5 @@ export function pose(g: Guide | null, u: number) {
     across('pad', center, 0.48, 0.275, Z.clone().applyAxisAngle(X, rad(foot)));
   }
   for (const p of props) if (p.kind !== 'cable') points.push(p.a, p.b);
-  return { matrices, props, points };
+  return { matrices, props, points, shape };
 }
